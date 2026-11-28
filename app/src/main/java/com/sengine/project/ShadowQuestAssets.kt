@@ -539,10 +539,17 @@ object ShadowQuestAssets {
                 for (y in 0 until 16) for (x in 0 until 16) {
                     c.set(x, y, if (r.nextFloat() < 0.18f) shade(dirt, 0.88f) else dirt)
                 }
-                for (x in 0 until 16) {
-                    val top = 3 + (r.nextFloat() * 2).toInt()
-                    for (y in 0 until top) c.set(x, y, if (y == 0) grass2 else grass)
-                    c.set(x, top, ink('z'))
+                if (variant < 4) {
+                    // row 0 of the atlas: grass-capped surface tiles
+                    for (x in 0 until 16) {
+                        val top = 3 + (r.nextFloat() * 2).toInt()
+                        for (y in 0 until top) c.set(x, y, if (y == 0) grass2 else grass)
+                        c.set(x, top, ink('z'))
+                    }
+                } else {
+                    // deeper rows: packed earth with stones, no cap
+                    repeat(6) { val px = r.nextInt(16); val py = r.nextInt(16); c.set(px, py, shade(dirt, 1.3f)) }
+                    repeat(3) { val px = r.nextInt(16); val py = r.nextInt(16); c.set(px, py, shade(dirt, 0.72f)) }
                 }
                 repeat(4) { c.set(r.nextInt(16), 6 + r.nextInt(9), shade(dirt, 1.25f)) }
             }
@@ -559,7 +566,7 @@ object ShadowQuestAssets {
                     val ripple = sin((x + variant * 3) * 0.9f) * 0.06f
                     c.set(x, y, shade(ink('d'), 0.86f + ripple + r.nextFloat() * 0.1f))
                 }
-                for (x in 0 until 16) c.set(x, 0, shade(ink('d'), 1.12f))
+                if (variant < 4) for (x in 0 until 16) c.set(x, 0, shade(ink('d'), 1.12f))
                 repeat(3) { c.set(r.nextInt(16), r.nextInt(16), ink('D')) }
             }
             World.FROZEN -> {
@@ -567,7 +574,7 @@ object ShadowQuestAssets {
                     val ice = mix(ink('F'), ink('f'), r.nextFloat())
                     c.set(x, y, if (r.nextFloat() < 0.1f) ink('w') else ice)
                 }
-                for (x in 0 until 16) c.set(x, 0, ink('w'))
+                if (variant < 4) for (x in 0 until 16) c.set(x, 0, ink('w'))
                 // cracks
                 var cx = r.nextInt(16)
                 for (y in 2 until 14) { if (r.nextFloat() < 0.6f) cx = (cx + r.nextInt(3) - 1).coerceIn(0, 15); c.set(cx, y, shade(ink('F'), 0.7f)) }
@@ -578,6 +585,7 @@ object ShadowQuestAssets {
                     val base = if (brick) ink('K') else shade(ink('K'), 1.2f)
                     c.set(x, y, if (x % 8 == 0 || y % 8 == 0) ink('k') else shade(base, 0.92f + r.nextFloat() * 0.16f))
                 }
+                if (variant < 4) for (x in 0 until 16) c.set(x, 0, shade(ink('K'), 1.45f))
                 repeat(2) { c.set(r.nextInt(16), r.nextInt(16), ink('p')) }
             }
         }

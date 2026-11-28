@@ -91,6 +91,21 @@ def frame_at(tex, index, count):
     return fw, h, [r[index * fw:(index + 1) * fw] for r in rows]
 
 
+def tile(dst, sheet, x0, y0, scale, index, cols=4):
+    """Draw one cell of a cols x rows tileset."""
+    w, h, rows = sheet
+    tw, th = w // cols, h // cols
+    tx0, ty0 = (index % cols) * tw, (index // cols) * th
+    for y in range(th * scale):
+        for x in range(tw * scale):
+            r, g, b, a = rows[ty0 + y // scale][tx0 + x // scale]
+            if a <= 0:
+                continue
+            px, py = x0 + x, y0 + y
+            if 0 <= px < len(dst[0]) and 0 <= py < len(dst):
+                dst[py][px] = (r, g, b)
+
+
 def sprite(dst, tex, x0, y0, scale, index=0, count=1, alpha=1.0):
     fw, fh, rows = frame_at(tex, index, count) if count > 1 else tex
     for y in range(fh * scale):
@@ -162,10 +177,9 @@ def main():
     for ty in range(ground_row, 11):
         for tx in range(0, W // tile_w + 1):
             # surface row shows grass-capped variants, deeper rows solid fill
-            idx = 1 + (tx * 7 + ty * 3) % 3 if ty == ground_row else 4 + (tx * 5 + ty) % 2
-            if ty > ground_row + 1:
-                idx = 6
-            sprite(frame, tiles, tx * tile_w, ty * tile_w, S, idx, 16)
+            # row 0 of the atlas = solid ground, row 1 = grass-capped surface
+            idx = (tx * 7 + ty * 3) % 4 if ty == ground_row else 4 + (tx * 5 + ty) % 4
+            tile(frame, tiles, tx * tile_w, ty * tile_w, S, idx)
     sprite(frame, get("hero_idle.png"), 180, ground_y - 17 * S, S, 0, 4)
     sprite(frame, get("slime.png"), 470, ground_y - 16 * S, S, 0, 4)
     sprite(frame, get("coin.png"), 330, ground_y - 12 * S - 48, S, 2, 6)

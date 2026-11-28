@@ -304,13 +304,22 @@ function tileColumnRows(map, col) {
 }
 
 function instantiate(g, legend) {
-    // ---- decorative tileset: one tile per column, from the ground surface down
+    // ---- decorative tileset: surface tiles on the top solid row of each column,
+    // packed-earth tiles below, nothing in the air
     var lines = [];
+    var surfaceRow = [];
+    for (var cx0 = 0; cx0 < COLS; cx0++) {
+        var top0 = -1;
+        for (var cy0 = 0; cy0 < ROWS; cy0++) { if (get(g, cx0, cy0) == '#') { top0 = cy0; break; } }
+        surfaceRow.push(top0);
+    }
     for (var y = 0; y < ROWS; y++) {
         var ids = [];
         for (var x = 0; x < COLS; x++) {
             var c = get(g, x, y);
-            ids.push(c == '#' ? (1 + ((x * 7 + y * 3) % 3)) : -1);
+            if (c != '#') { ids.push(-1); continue; }
+            if (y == surfaceRow[x]) ids.push(1 + ((x * 7 + y * 3) % 4));          // grass cap
+            else ids.push(5 + ((x * 5 + y * 7) % 12));                          // packed earth
         }
         lines.push(ids.join(","));
     }
