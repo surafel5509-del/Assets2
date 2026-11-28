@@ -48,6 +48,11 @@ class PlayerActivity : AppCompatActivity() {
             override fun onLog(level: Int, message: String) {
                 if (level >= 2) handler.post { android.widget.Toast.makeText(this@PlayerActivity, message, android.widget.Toast.LENGTH_SHORT).show() }
             }
+
+            // `self.quitGame()` from a script: hand control back to the launcher
+            override fun onQuitRequested() {
+                handler.post { finish() }
+            }
         })
 
         val root = FrameLayout(this)

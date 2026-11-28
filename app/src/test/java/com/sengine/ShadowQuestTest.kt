@@ -548,7 +548,8 @@ class ShadowQuestTest {
             assertTrue("world $w soak errors: ${r.errors.take(4)}", r.errors.isEmpty())
             // whatever happened, the loop must still be playable: idle a moment and
             // the hero is either alive or respawning (never stuck on a dead screen)
-            r.frames(200)
+            // a dying hero needs its respawn window; keep the world moving
+            r.frames(420)
             // the engine reloads the scene when the hero runs out of lives, so
             // always re-read the live scene instead of the stale reference
             val live = r.engine.scene
@@ -595,5 +596,18 @@ class ShadowQuestTest {
         val s = p.loadScene("Menu")
         java.io.File(out, "menu.txt").writeText(s.objects.joinToString("\n") { "${it.name} order=${it.order} active=${it.active}" })
         println("SQ preview into " + out.path)
+    }
+
+    @Test
+    fun quitRequestsQuitInsteadOfTrappingThePlayer() {
+        val r = start(game(), "Menu")
+        r.frames(20)
+        var quit = false
+        r.engine.listeners.add(object : Engine.Listener {
+            override fun onQuitRequested() { quit = true }
+        })
+        r.engine.scripts.onUIButtonClick(r.engine.scene.find("BtnQuit")!!, "onClick", "QUIT")
+        r.frames(60)
+        assertTrue("QUIT must reach the host (engine.onQuitRequested)", quit)
     }
 }

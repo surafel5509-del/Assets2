@@ -32,6 +32,8 @@ class Engine(val project: Project, initialScene: Scene) {
         fun onLog(level: Int, message: String) {}
         fun onModeChanged(mode: Mode) {}
         fun onSceneReplaced() {}
+        /** Script called `self.quitGame()` (standalone builds return to the launcher). */
+        fun onQuitRequested() {}
     }
 
     val lock = Any()
@@ -106,6 +108,12 @@ class Engine(val project: Project, initialScene: Scene) {
     }
 
     fun requestLoadScene(name: String) { pendingSceneLoad = name }
+
+    /** A script asked to leave the game (menu "QUIT"). */
+    fun requestQuit() = post {
+        log(0, "Quit requested")
+        listeners.forEach { it.onQuitRequested() }
+    }
 
     fun log(level: Int, msg: String) {
         synchronized(logs) {

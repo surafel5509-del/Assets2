@@ -27,6 +27,9 @@ LIFECYCLE — define any of these in a Script component
   onDestroy()          object was destroyed
   onStop()             play mode / scene ended
 
+APP
+  quitGame()  exits a standalone build; in the editor it simply stops play
+
 GLOBALS
   self  transform  gameObject   [the same object wrapper]
   scene  input  time  audio  console  assets

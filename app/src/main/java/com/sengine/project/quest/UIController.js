@@ -172,8 +172,11 @@ function quit() {
     stopMenuMusic();
     var fade = scene.find("Fade");
     if (fade) fade.send("fadeOut", 0.6);
-    // Graceful exit: return to the title screen after the fade.
+    // Standalone APK: close the activity. Editor / preview: stay in the menu.
     after(0.65, function () {
+        if (typeof self.quitGame === "function") {
+            try { self.quitGame(); return; } catch (e) {}
+        }
         scene.load("Menu");
     });
 }

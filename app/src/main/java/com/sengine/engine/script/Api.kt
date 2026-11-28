@@ -233,6 +233,9 @@ class SObject(private val go: GameObject, private val engine: Engine, private va
         go.getAny<com.sengine.engine.core.UIButton>()?.label = text
     }
     fun getLabel(): String = go.getAny<com.sengine.engine.core.UIButton>()?.label ?: ""
+    /** Quits the running game (standalone APK) or returns to the editor. */
+    fun quitGame() { engine.requestQuit() }
+
     fun isUIClicked(): Boolean = go.getAny<com.sengine.engine.core.UIButton>()?.clicked ?: false
     fun setUIImage(name: String) { go.getAny<com.sengine.engine.core.UIImage>()?.texture = name }
     fun setUIVisible(v: Boolean) {
