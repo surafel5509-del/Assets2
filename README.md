@@ -1,4 +1,4 @@
-# S Engine — Big Edition / Phase 3 / v3.2.0
+# S Engine — Big Edition / Phase 3 / v3.3.0
 
 **S Engine** is a 2D **and 3D** game engine **and** full visual editor that runs entirely on an Android phone or tablet – think "a small Unity in your pocket". Create a project, build scenes with a hierarchy / inspector / gizmos, write JavaScript behaviours in the built-in code editor, press **Play** to test immediately, then run your game full-screen.
 
@@ -35,6 +35,17 @@
 * **Named-frame animation** — `.anim` clips can reference an atlas by frame name (`atlas` + `frameNames`), so irregularly packed sprites animate without a uniform grid; `AnimationSystem` resolves frames through the atlas cache each frame, and the Animation Editor previews atlas clips read-only (fps / loop stay editable) while grid clips work exactly as before.
 * **Audited consistency** — `versionCode 6` / `versionName 3.2.0`, `Project.ENGINE_VERSION`, editor strings, the canonical API reference (including a new sprite-sheet runtime section), Markdown docs and a new 15-test sprite-sheet acceptance suite are aligned. See [`docs/SPRITE_SHEET_GUIDE.md`](docs/SPRITE_SHEET_GUIDE.md).
 
+**v3.3.0 — Professional Games & Runtime** is a mega-upgrade of the engine plus three full professional games:
+
+* **2D light system** — new `Light2D` component (point lights with radius + flicker, ambient lights) illuminates world sprites and tilemaps through the sprite shader; scenes without lights keep the legacy full-bright look. Editor radius gizmos included.
+* **Full camera rig** — `Camera2D` gains world **bounds** clamping, a follow **deadzone** and smooth `zoomTo`; scripts drive it with `scene.cameraFollow / cameraZoomTo / cameraBounds / cameraDeadzone / cameraPanTo` plus `scene.cameraX/Y/Size`.
+* **Better particles** — cone / explode / box emission shapes, velocity **drag**, **turbulence** and per-particle **spin** rendered as rotated quads.
+* **Better tile system** — `solidIds` collision subsets (paint only some tiles solid), viewport **tile painting** with a palette strip (🖌 toolbar button), and script queries `scene.getTile / setTile / tileAt / solidAt`.
+* **Better assets system** — **Import ZIP** installs a source archive of loose assets (images, sounds, scripts, fonts, data…) with zip-slip protection and unique naming, plus a **search field** over the asset panel.
+* **Professional script system** — persistent `storage.set/get/getNumber/getString/getBool/has/remove/clear/keys/count` save games, the camera/tilemap/screen APIs above, all in the audited canonical reference.
+* **Three professional 2D games** — **Zombie Survival** (top-down waves, auto-fire, torch-lit arena, saved high score), **RPG Quest** (tilemap overworld, NPC dialogue, quest chain, combat, XP levelling, persistent saves) and the flagship **Shadow Fortress** (three levels of action-platforming with patrolling/chasing/flying enemy AI, an AI companion, parallax skies, torchlight, particles, HUD and menus). See [`docs/PRO_GAMES_GUIDE.md`](docs/PRO_GAMES_GUIDE.md).
+* **Audited consistency** — `versionCode 7` / `versionName 3.3.0`, `Project.ENGINE_VERSION`, editor strings, the canonical API reference (camera, tilemap, storage and professional-runtime sections), Markdown docs and a new professional-games acceptance suite are aligned.
+
 **Phase 1 reliability pass** (architecture inspection first, then targeted fixes — no engine rewrite):
 
 * Rhino scripts now run in a real sandbox: safe standard objects, an allow-list `ClassShutter` and a per-frame instruction/time budget. Host Java/file/network access is denied and infinite loops are aborted with a visible console error.
@@ -44,7 +55,7 @@
 * One audited scripting API reference shared by the editor, Markdown docs and an automated test; JS/GLSL/Blueprint editor status, Rhino syntax validation, and real Ctrl+S / Ctrl+Z / Ctrl+Y / Ctrl+P shortcuts.
 * GL programs, textures and FBOs are explicitly released on the GL thread when the editor or player is destroyed.
 
-See `docs/PHASE1_REPORT.md` for the full Phase 1 file list, test results and remaining work. For the v3.0.0 workflows, see `docs/BIG_EDITION_GUIDE.md`; for Phase 3 workflows, see `docs/PHASE3_GUIDE.md`; for the v3.2.0 sprite-sheet pipeline, see `docs/SPRITE_SHEET_GUIDE.md`. Verification is recorded in `docs/PHASE2_REPORT.md`, `docs/PHASE2_TEST_LOG.txt`, `docs/PHASE3_REPORT.md` and `docs/PHASE3_TEST_LOG.txt`.
+See `docs/PHASE1_REPORT.md` for the full Phase 1 file list, test results and remaining work. For the v3.0.0 workflows, see `docs/BIG_EDITION_GUIDE.md`; for Phase 3 workflows, see `docs/PHASE3_GUIDE.md`; for the v3.2.0 sprite-sheet pipeline, see `docs/SPRITE_SHEET_GUIDE.md`; for the v3.3.0 professional games and runtime, see `docs/PRO_GAMES_GUIDE.md`. Verification is recorded in `docs/PHASE2_REPORT.md`, `docs/PHASE2_TEST_LOG.txt`, `docs/PHASE3_REPORT.md` and `docs/PHASE3_TEST_LOG.txt`.
 
 > Written from scratch in Kotlin. OpenGL ES 2.0 renderer, custom physics, Mozilla Rhino JavaScript runtime. No NDK, no external game frameworks.
 

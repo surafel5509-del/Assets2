@@ -52,6 +52,7 @@ class ScriptContextFactory : ContextFactory() {
             "com.sengine.engine.script.SConsole",
             "com.sengine.engine.script.SModules",
             "com.sengine.engine.script.SAssets",
+            "com.sengine.engine.script.SStorage",
             // Returned by SObject.unwrap() for advanced engine interop.
             "com.sengine.engine.core.GameObject",
         )

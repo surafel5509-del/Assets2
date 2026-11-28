@@ -15,6 +15,7 @@ import com.sengine.engine.script.SInput
 import com.sengine.engine.script.SModules
 import com.sengine.engine.script.SObject
 import com.sengine.engine.script.SScene
+import com.sengine.engine.script.SStorage
 import com.sengine.engine.script.STime
 import com.sengine.engine.script.ScriptSystem
 import com.sengine.project.Project
@@ -69,7 +70,7 @@ class ApiAuditTest {
         val runtime = listOf(
             SObject::class.java, SScene::class.java, SInput::class.java,
             STime::class.java, SAudio::class.java, SConsole::class.java, SModules::class.java,
-            SAssets::class.java,
+            SAssets::class.java, SStorage::class.java,
         ).flatMap { it.declaredMethods.map { m -> m.name } }.toSet()
         val prelude = Regex("""function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(""")
             .findAll(ScriptSystem.PRELUDE).map { it.groupValues[1] }.toSet()

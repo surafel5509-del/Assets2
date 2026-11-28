@@ -9,6 +9,7 @@ import com.sengine.engine.core.Collider2D
 import com.sengine.engine.core.Collider3D
 import com.sengine.engine.core.GameObject
 import com.sengine.engine.core.Light
+import com.sengine.engine.core.Light2D
 import com.sengine.engine.core.MeshRenderer
 import com.sengine.engine.core.ParticleEmitter
 import com.sengine.engine.core.SpriteRenderer
@@ -67,6 +68,7 @@ class SceneRenderer(private val engine: Engine, private val editor: EditorState?
     private val tileLocal = Affine()
     private val tileWorld = Affine()
     private val uiAffine = Affine()
+    private val partAffine = Affine()
     private val defaultCanvas = UICanvas()
 
     private data class UIEntry(
@@ -158,15 +160,61 @@ class SceneRenderer(private val engine: Engine, private val editor: EditorState?
         GLES20.glClearColor(GL.r(bg), GL.g(bg), GL.b(bg), 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         r.begin(view)
+        collectLights2D()
+        r.lightsOn = false // grid is never lit
         if (editing && editor!!.showGrid) drawGrid(view)
+        r.lightsOn = true
         val ppu = view.pixelsPerUnit
         for (go in sortedObjects()) {
             val ui = isScreenSpace(go)
             if (ui && !editing) continue
+            r.lightsOn = !ui && !editing
             go.get<Tilemap>()?.let { drawTilemap(go, it, ppu) }
             drawObject2D(go, ppu, null)
         }
+        r.lightsOn = false // editor overlays are never lit
         if (editing) drawEditorOverlay(view, editor!!)
+        r.lightsOn = true
+    }
+
+    // scratch buffers for the frame's 2D lights (max 8 point lights)
+    private val lightData = FloatArray(8 * 4)
+    private val lightColorData = FloatArray(8 * 4)
+
+    /**
+     * Gathers active [Light2D] components: ambient lights accumulate into the
+     * base level, point lights fill the shader arrays. With no lights at all
+     * the count stays 0 and sprites render full-bright (legacy behaviour).
+     */
+    private fun collectLights2D() {
+        var count = 0
+        var ar = 0f; var ag = 0f; var ab = 0f
+        var ambientFound = false
+        val t = engine.time.toFloat()
+        for (go in engine.scene.objects) {
+            if (!go.isActiveInHierarchy()) continue
+            val l = go.get<Light2D>() ?: continue
+            val flick = if (l.flicker > 0f) {
+                (kotlin.math.sin(t * 11f + l.flickerPhase) * 0.5f +
+                    kotlin.math.sin(t * 23.7f + l.flickerPhase * 1.7f) * 0.5f) * l.flicker
+            } else 0f
+            val k = (l.intensity * (1f + flick)).coerceAtLeast(0f)
+            if (l.kind == 1) {
+                ar += GL.r(l.color) * k; ag += GL.g(l.color) * k; ab += GL.b(l.color) * k
+                ambientFound = true
+            } else if (count < 8) {
+                val w = go.world
+                val i = count * 4
+                lightData[i] = w.tx; lightData[i + 1] = w.ty
+                lightData[i + 2] = l.radius; lightData[i + 3] = k
+                lightColorData[i] = GL.r(l.color); lightColorData[i + 1] = GL.g(l.color)
+                lightColorData[i + 2] = GL.b(l.color); lightColorData[i + 3] = 0f
+                count++
+            }
+        }
+        if (!ambientFound) { ar = 0.35f; ag = 0.35f; ab = 0.38f }
+        r.setLights(count, lightData, lightColorData,
+            ar.coerceIn(0f, 2f), ag.coerceIn(0f, 2f), ab.coerceIn(0f, 2f))
     }
 
     private fun sortedObjects(): List<GameObject> =
@@ -200,6 +248,8 @@ class SceneRenderer(private val engine: Engine, private val editor: EditorState?
         }
         go.get<TextRenderer>()?.let { tr ->
             if (tr.text.isNotEmpty()) {
+                val prevLights = r.lightsOn
+                r.lightsOn = false // text always stays readable — never dimmed
                 val tex = textures.text(tr.text, tr.bold, tr.align, tr.font)
                 val lines = tr.text.count { it == '\n' } + 1
                 val hh = tr.size * lines
@@ -214,6 +264,7 @@ class SceneRenderer(private val engine: Engine, private val editor: EditorState?
                     tmp.setMul(w, tmp2)
                     r.quad(tmp, tr.color, 0, tex, 100f)
                 }
+                r.lightsOn = prevLights
             }
         }
         go.getAny<ParticleEmitter>()?.let { pe -> drawParticles(pe, ppu, if (m3 != null) m3[14] else null) }
@@ -223,16 +274,23 @@ class SceneRenderer(private val engine: Engine, private val editor: EditorState?
         if (pe.particles.isEmpty()) return
         val tex = if (pe.texture.isNotBlank()) textures.image(pe.texture) else null
         if (pe.additive) GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
+        // Particles are emissive: never dimmed by 2D lights.
+        val prevLights = r.lightsOn
+        r.lightsOn = false
         for (p in pe.particles) {
             val t = (p.age / p.life).coerceIn(0f, 1f)
             val size = pe.startSize + (pe.endSize - pe.startSize) * t
             if (size <= 0f) continue
             val c = lerpColor(pe.startColor, pe.endColor, t)
             if (z != null) {
-                Mat4.trs(m4, p.x, p.y, z, 0f, 0f, 0f, size, size, size)
+                Mat4.trs(m4, p.x, p.y, z, 0f, 0f, p.rot, size, size, size)
                 r.quadModel(m4, c, if (tex != null) 0 else 1, tex, 100f)
+            } else if (p.rot != 0f) {
+                partAffine.setTRS(p.x, p.y, p.rot, size, size)
+                r.quad(partAffine, c, if (tex != null) 0 else 1, tex, size * ppu)
             } else r.rect(p.x, p.y, size, size, c, if (tex != null) 0 else 1, ppu, tex)
         }
+        r.lightsOn = prevLights
         if (pe.additive) GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
     }
 
@@ -275,6 +333,7 @@ class SceneRenderer(private val engine: Engine, private val editor: EditorState?
         if (legacy.isEmpty() && entries.isEmpty()) return
         uiView.cx = 0f; uiView.cy = 0f; uiView.size = 5f; uiView.widthPx = width; uiView.heightPx = height
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        r.lightsOn = false // UI is emissive
         r.begin(uiView)
         val ppu = uiView.pixelsPerUnit
         for (go in legacy) drawObject2D(go, ppu, null)
@@ -398,6 +457,8 @@ class SceneRenderer(private val engine: Engine, private val editor: EditorState?
 
     private fun render3D(editing: Boolean, camGo: GameObject?) {
         val scene = engine.scene
+        r.setLights(0, lightData, lightColorData, 0f, 0f, 0f) // 2D lights don't apply in 3D worlds
+        r.lightsOn = false
         val cam = camGo?.get<Camera3D>()
         val v: View3D
         if (editing) {
@@ -726,6 +787,12 @@ class SceneRenderer(private val engine: Engine, private val editor: EditorState?
                 r.line(w.tx, w.ty - s, w.tx, w.ty + s, 0xCCFFFFFF.toInt())
             }
             if (ed.showColliders || go.id == ed.selectedId) go.get<Collider2D>()?.let { c -> drawCollider(go, c) }
+            go.get<Light2D>()?.let { l ->
+                if (l.kind == 0 && (go.id == ed.selectedId || ed.showColliders)) {
+                    val col = (l.color and 0x00FFFFFF) or if (go.id == ed.selectedId) 0xAA000000.toInt() else 0x55000000.toInt()
+                    r.circleLines(w.tx, w.ty, l.radius * maxOf(w.scaleX, w.scaleY), col)
+                }
+            }
             if (go.get<SpriteRenderer>() == null && go.get<TextRenderer>() == null && go.get<Camera2D>() == null) {
                 val s = 8f / ppu
                 r.line(w.tx - s, w.ty, w.tx, w.ty + s, 0x99FFFFFF.toInt())

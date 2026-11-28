@@ -9,6 +9,7 @@ import com.sengine.engine.core.Camera2D
 import com.sengine.engine.core.GameObject
 import com.sengine.engine.core.SpriteRenderer
 import com.sengine.engine.core.TextRenderer
+import com.sengine.engine.core.Tilemap
 import com.sengine.engine.render.EditorState
 import com.sengine.engine.render.Tool
 import kotlin.math.abs
@@ -23,7 +24,7 @@ class ViewportController(
     private val ed: EditorState,
 ) : View.OnTouchListener {
 
-    private enum class Op { NONE, PENDING, PAN, MOVE, ROTATE, SCALE, PINCH }
+    private enum class Op { NONE, PENDING, PAN, MOVE, ROTATE, SCALE, PINCH, TILE }
 
     val c3 = Viewport3DController(act, engine, ed)
     var snap = false
@@ -97,6 +98,14 @@ class ViewportController(
         val wy = wy(y)
         synchronized(engine.lock) {
             val sel = engine.scene.findById(ed.selectedId)
+            // Tile painting mode: stroke tiles instead of selecting/gizmos.
+            if (ed.tilePaint && sel?.get<Tilemap>() != null) {
+                act.history.record(ed.selectedId)
+                lastPaintCol = -1; lastPaintRow = -1
+                op = Op.TILE
+                paintTile(wx, wy)
+                return
+            }
             picked = pick(wx, wy)
             if (sel != null && ed.tool != Tool.HAND) {
                 val axis = gizmoHit(sel, wx, wy)
@@ -106,6 +115,19 @@ class ViewportController(
                 }
             }
         }
+    }
+
+    private var lastPaintCol = -1
+    private var lastPaintRow = -1
+
+    /** Paints (or erases) the tile under the world point — one write per cell. */
+    private fun paintTile(wx: Float, wy: Float) {
+        val sel = engine.scene.findById(ed.selectedId) ?: return
+        val tm = sel.get<Tilemap>() ?: return
+        val cell = tm.cellAtWorld(wx, wy) ?: return
+        if (cell[0] == lastPaintCol && cell[1] == lastPaintRow) return
+        lastPaintCol = cell[0]; lastPaintRow = cell[1]
+        tm.setTile(cell[0], cell[1], if (ed.tileErase) -1 else ed.tilePaintId)
     }
 
     private fun beginOp(go: GameObject, axis: Int, wx: Float, wy: Float) {
@@ -146,6 +168,7 @@ class ViewportController(
                 view.cy += (y - lastY) / ppu
             }
             Op.MOVE, Op.ROTATE, Op.SCALE -> synchronized(engine.lock) { applyOp(wx(x), wy(y)) }
+            Op.TILE -> synchronized(engine.lock) { paintTile(wx(x), wy(y)) }
             else -> {}
         }
         lastX = x; lastY = y
@@ -201,7 +224,7 @@ class ViewportController(
     private fun onUp(x: Float, y: Float) {
         if (op == Op.PENDING && hypot(x - downX, y - downY) < slop) {
             act.select(picked?.id ?: -1L)
-        } else if (op == Op.MOVE || op == Op.ROTATE || op == Op.SCALE) {
+        } else if (op == Op.MOVE || op == Op.ROTATE || op == Op.SCALE || op == Op.TILE) {
             act.onObjectEdited()
         }
         op = Op.NONE

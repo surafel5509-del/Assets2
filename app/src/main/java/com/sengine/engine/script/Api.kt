@@ -14,7 +14,9 @@ import com.sengine.engine.core.SceneSerializer
 import com.sengine.engine.core.SpriteRenderer
 import com.sengine.engine.core.TextRenderer
 import com.sengine.project.Project
+import org.json.JSONObject
 import org.mozilla.javascript.Context
+import java.io.File
 import kotlin.math.sqrt
 
 /*
@@ -395,6 +397,71 @@ class SScene(private val engine: Engine, private val sys: ScriptSystem) {
     }
     fun spawn(name: String, x: Double, y: Double, z: Double): Any? = spawnGo(name, x.toFloat(), y.toFloat(), z.toFloat())?.let { sys.toJs(it) }
     fun shake(amount: Double) = engine.shake(amount.toFloat())
+
+    // ---- camera rig (2D): follow, smooth zoom, level bounds, deadzone
+    private fun cam2(): com.sengine.engine.core.Camera2D? = engine.mainCamera()?.get()
+    val cameraSize: Double get() = cam2()?.size?.toDouble() ?: 5.0
+    val cameraX: Double get() = engine.mainCamera()?.world?.tx?.toDouble() ?: 0.0
+    val cameraY: Double get() = engine.mainCamera()?.world?.ty?.toDouble() ?: 0.0
+    fun cameraFollow(target: String, smoothing: Double) {
+        val c = cam2() ?: return
+        c.follow = target; c.smoothing = smoothing.toFloat()
+    }
+    fun cameraFollow(target: String) = cameraFollow(target, 5.0)
+    /** Eases the camera's ortho size towards [size] at [speed] — cinematic zoom. */
+    fun cameraZoomTo(size: Double, speed: Double) {
+        val c = cam2() ?: return
+        c.zoomTarget = size.toFloat().coerceAtLeast(0.1f); c.zoomSpeed = speed.toFloat().coerceAtLeast(0.1f)
+    }
+    fun cameraZoomTo(size: Double) = cameraZoomTo(size, 4.0)
+    /** Clamps the camera centre to a world rectangle (level edges). */
+    fun cameraBounds(minX: Double, minY: Double, maxX: Double, maxY: Double) {
+        val c = cam2() ?: return
+        c.bounds = true
+        c.boundMinX = minX.toFloat(); c.boundMinY = minY.toFloat()
+        c.boundMaxX = maxX.toFloat(); c.boundMaxY = maxY.toFloat()
+    }
+    fun cameraDeadzone(radius: Double) { cam2()?.deadzone = radius.toFloat().coerceAtLeast(0f) }
+    fun cameraPanTo(x: Double, y: Double) {
+        val go = engine.mainCamera() ?: return
+        go.setWorldPosition(x.toFloat(), y.toFloat())
+    }
+
+    // ---- tilemap access (grid games, procedural edits)
+    private fun tilemapComp(name: String): com.sengine.engine.core.Tilemap? =
+        engine.scene.find(name)?.get()
+    /** Tile id at grid cell, or -1 when empty/out of bounds. */
+    fun getTile(map: String, col: Double, row: Double): Double =
+        tilemapComp(map)?.getTile(col.toInt(), row.toInt())?.toDouble() ?: -1.0
+    /** Paints/removes a tile at grid cell (id -1 erases). */
+    fun setTile(map: String, col: Double, row: Double, id: Double) {
+        tilemapComp(map)?.setTile(col.toInt(), row.toInt(), id.toInt())
+    }
+    /** Tile id at a world position across all tilemaps (-1 = none). */
+    fun tileAt(x: Double, y: Double): Double {
+        for (go in engine.scene.objects) {
+            val tm = go.get<com.sengine.engine.core.Tilemap>() ?: continue
+            if (!go.isActiveInHierarchy()) continue
+            val id = tm.tileAtWorld(x.toFloat(), y.toFloat())
+            if (id >= 0) return id.toDouble()
+        }
+        return -1.0
+    }
+    /** True when any colliding tilemap blocks the world position. */
+    fun solidAt(x: Double, y: Double): Boolean {
+        for (go in engine.scene.objects) {
+            val tm = go.get<com.sengine.engine.core.Tilemap>() ?: continue
+            if (!go.isActiveInHierarchy() || !tm.collide) continue
+            val id = tm.tileAtWorld(x.toFloat(), y.toFloat())
+            if (id >= 0 && tm.isCollidable(id)) return true
+        }
+        return false
+    }
+
+    // ---- screen info (UI layout from scripts)
+    val screenWidth: Double get() = engine.gameView.widthPx.toDouble()
+    val screenHeight: Double get() = engine.gameView.heightPx.toDouble()
+
     /** Calls `fn(arg)` on every object's scripts (event-bus style messaging). */
     fun broadcast(fn: String, arg: Any?): Any? {
         var result: Any? = null
@@ -559,4 +626,67 @@ class SConsole(private val engine: Engine) {
     fun log(o: Any?) = engine.log(0, Context.toString(o))
     fun warn(o: Any?) = engine.log(1, "⚠ " + Context.toString(o))
     fun error(o: Any?) = engine.log(2, "✖ " + Context.toString(o))
+}
+
+/**
+ * Persistent key/value storage for the current project (save games, settings,
+ * progress). Backed by `storage.json` in the project folder — it travels with
+ * project exports. Values may be strings, numbers, booleans or null.
+ */
+class SStorage(private val engine: Engine) {
+    private val map = LinkedHashMap<String, Any?>()
+    private var loaded = false
+
+    private fun file(): File = File(engine.project.dir, "storage.json")
+
+    private fun ensure() {
+        if (loaded) return
+        loaded = true
+        try {
+            val f = file()
+            if (!f.isFile) return
+            val o = JSONObject(f.readText())
+            for (k in o.keys()) {
+                val v = o.get(k)
+                map[k] = if (v === JSONObject.NULL) null else v
+            }
+        } catch (_: Exception) {
+            engine.log(1, "storage: could not load save data")
+        }
+    }
+
+    private fun persist() {
+        try {
+            val o = JSONObject()
+            for ((k, v) in map) o.put(k, v ?: JSONObject.NULL)
+            val f = file()
+            f.parentFile?.mkdirs()
+            val tmp = File(f.parentFile, ".storage.json.tmp")
+            tmp.writeText(o.toString())
+            if (f.exists()) f.delete()
+            tmp.renameTo(f)
+        } catch (e: Exception) {
+            engine.log(1, "storage: save failed (${e.message})")
+        }
+    }
+
+    private fun norm(v: Any?): Any? = when (v) {
+        null, is String, is Boolean, is Int, is Long, is Double, is Float -> v
+        is Number -> v.toDouble()
+        else -> Context.toString(v)
+    }
+
+    fun set(key: String, value: Any?) { ensure(); map[key] = norm(value); persist() }
+    fun get(key: String): Any? { ensure(); return map[key] }
+    fun getNumber(key: String, def: Double): Double =
+        (get(key) as? Number)?.toDouble() ?: def
+    fun getString(key: String, def: String): String =
+        (get(key) as? String) ?: def
+    fun getBool(key: String, def: Boolean): Boolean =
+        (get(key) as? Boolean) ?: def
+    fun has(key: String): Boolean { ensure(); return map.containsKey(key) }
+    fun remove(key: String) { ensure(); map.remove(key); persist() }
+    fun clear() { ensure(); map.clear(); persist() }
+    fun keys(): Array<String> { ensure(); return map.keys.toTypedArray() }
+    fun count(): Double { ensure(); return map.size.toDouble() }
 }

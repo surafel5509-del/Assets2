@@ -1,4 +1,4 @@
-S ENGINE — JAVASCRIPT API, runtime v3.2.0, Phase 3
+S ENGINE — JAVASCRIPT API, runtime v3.3.0, Phase 3
 
 LIFECYCLE — define any of these in a Script component
   start()              once, when play begins
@@ -17,7 +17,7 @@ LIFECYCLE — define any of these in a Script component
 
 GLOBALS
   self  transform  gameObject   [the same object wrapper]
-  scene  input  time  audio  console  assets
+  scene  input  time  audio  console  assets  storage
   log()  warn()  error()
 
 SELF / TRANSFORM / GAMEOBJECT
@@ -98,10 +98,32 @@ SCENE
   terrainHeight(x,z)                  -> world height [0 if no terrain]
   setFog(start,end)  setFogColor(hex)
 
+SCENE CAMERA RIG — v3.3.0
+  cameraSize cameraX cameraY          [read-only]
+  cameraFollow(target)  cameraFollow(target, smoothing)
+  cameraZoomTo(size)  cameraZoomTo(size, speed)
+  cameraDeadzone(radius)              [world units; camera moves only outside it]
+  cameraBounds(minX, minY, maxX, maxY)  [clamp camera centre to the level]
+  cameraPanTo(x, y)
+  screenWidth  screenHeight           [viewport pixels]
+
+SCENE TILEMAPS — v3.3.0
+  getTile(map, col, row)              -> tile id or -1
+  setTile(map, col, row, id)          [id -1 erases; edits are live]
+  tileAt(x, y)                        -> tile id at a world point, or -1
+  solidAt(x, y)                       -> true when a solid tile blocks the point
+
 ASSETS — project-local text data only
   assets.readText(name)  assets.writeText(name,text)
   assets.exists(name)  assets.validate(name)  assets.list(kind)
   kinds: PREFAB MATERIAL ATLAS TILEMAP SCENE TEXT ANIMATION3D SPRITE TEXTURE_META MODELPACK SHEET or all
+
+STORAGE — persistent project saves, v3.3.0 (storage.json travels with exports)
+  storage.set(key, value)  storage.get(key)
+  storage.getNumber(key, def)  storage.getString(key, def)  storage.getBool(key, def)
+  storage.has(key)  storage.remove(key)  storage.clear()
+  storage.keys()  storage.count()
+  [values may be strings, numbers, booleans or null]
 
 TIME
   time.time  time.frame  time.fps  time.delta  time.scale [0..4]
@@ -154,6 +176,18 @@ SPRITE SHEET RUNTIME — v3.2.0
   rectangles, and emits a named-frame animation clip: the Animator plays
   frameNames through the atlas so packed, irregularly sized sprites animate
   without a uniform grid. Re-exporting the same sheet keeps its asset names.
+
+PROFESSIONAL RUNTIME — v3.3.0
+  Light2D — point lights with radius and flicker, ambient lights — illuminate
+  world sprites and tilemaps; scenes without lights stay full-bright.
+  Camera2D adds world bounds, a follow deadzone and smooth zoom. Particle
+  emitters add cone/explode/box shapes, drag, turbulence and per-particle
+  spin. Tilemaps add a solid-ids collision subset and viewport tile painting;
+  asset source zips import loose files into the library and the asset panel
+  gets a search field. Three professional games ship as templates: Zombie
+  Survival for waves, RPG Quest for dialogue/quests/saves, and Shadow
+  Fortress for three levels of action-platforming with AI enemies and an
+  AI companion.
 
 SAFETY
   Scripts cannot access host Java classes, the file system or the network.

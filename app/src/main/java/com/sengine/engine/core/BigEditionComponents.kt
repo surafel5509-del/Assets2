@@ -18,6 +18,8 @@ class Tilemap : Component() {
     var palette = "#FF6D9E4B,#FF8D6E63,#FF4FC3F7,#FFFFC107"
     var color = 0xFFFFFFFF.toInt()
     var collide = false
+    /** Comma-separated tile ids that collide; blank = every placed tile is solid. */
+    var solidIds = ""
     var layer = 0
     var mask = 0xFFFF
 
@@ -35,9 +37,23 @@ class Tilemap : Component() {
         Prop.S("Palette", { palette }, { palette = it }),
         Prop.Color("Color", { color }, { color = it }),
         Prop.B("Solid Collision", { collide }, { collide = it }),
+        Prop.S("Solid Ids", { solidIds }, { solidIds = it }),
         Prop.I("Layer", { layer }, { layer = it.coerceIn(0, 15) }),
         Prop.I("Mask", { mask }, { mask = it and 0xFFFF }),
     )
+
+    /** Ids listed in [solidIds] (or every placed tile when blank) collide. */
+    fun isCollidable(id: Int): Boolean {
+        if (id < 0) return false
+        val s = solidIds.trim()
+        if (s.isEmpty()) return true
+        for (part in s.split(',', ' ', ';')) {
+            val p = part.trim()
+            if (p.isEmpty()) continue
+            if (p.toIntOrNull() == id) return true
+        }
+        return false
+    }
 
     fun getTile(col: Int, row: Int): Int {
         val r = TilemapData.rows(map)
@@ -61,6 +77,16 @@ class Tilemap : Component() {
         val col = floor(lx / tileSize).toInt()
         val row = floor(ly / tileSize).toInt()
         return getTile(col, row)
+    }
+
+    /** World point -> [col, row] with the same math as [tileAtWorld]; null outside the map. */
+    fun cellAtWorld(wx: Float, wy: Float): IntArray? {
+        val inv = gameObject.computeWorld().inverted() ?: return null
+        val col = floor(inv.mapX(wx, wy) / tileSize).toInt()
+        val row = floor(inv.mapY(wx, wy) / tileSize).toInt()
+        val data = TilemapData.rows(map)
+        if (row !in data.indices || col !in data[row].indices) return null
+        return intArrayOf(col, row)
     }
 
     fun colorFor(id: Int): Int = TilemapData.colorFor(palette, id, color)
@@ -88,6 +114,7 @@ class Tilemap : Component() {
         .put("tileset", tileset).put("columns", columns).put("rows", rows)
         .put("tileSize", tileSize.toDouble()).put("map", map)
         .put("palette", palette).put("color", String.format("#%08X", color))
+        .put("solidIds", solidIds)
 
     companion object {
         fun fromAsset(text: String): Tilemap = Tilemap().also { t ->
@@ -99,6 +126,7 @@ class Tilemap : Component() {
             t.map = o.optString("map", t.map)
             t.palette = o.optString("palette", t.palette)
             t.color = try { Component.parseColor(o.optString("color", "#FFFFFFFF")) } catch (_: Exception) { t.color }
+            t.solidIds = o.optString("solidIds", "")
         }
     }
 }

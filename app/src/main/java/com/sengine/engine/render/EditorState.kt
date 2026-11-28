@@ -13,6 +13,11 @@ class EditorState {
     @Volatile var showProfiler = false
     @Volatile var activeAxis = 0 // 0 none, 1 x, 2 y, 3 free (2D) / 3 z, 4 free (3D)
 
+    // Tile painting mode (selected object must own a Tilemap).
+    @Volatile var tilePaint = false
+    @Volatile var tilePaintId = 0
+    @Volatile var tileErase = false
+
     // 3D editor orbit camera
     @Volatile var mode3D = false
     @Volatile var orbitX = 0f

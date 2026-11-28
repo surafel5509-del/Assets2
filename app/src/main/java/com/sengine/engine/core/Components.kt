@@ -9,6 +9,7 @@ object ComponentRegistry {
         "Collider2D" to { Collider2D() },
         "Script" to { ScriptComponent() },
         "ParticleEmitter" to { ParticleEmitter() },
+        "Light2D" to { Light2D() },
         "AudioSource" to { AudioSource() },
         "Animator" to { Animator() },
         "ModelAnimator" to { ModelAnimator() },
@@ -31,7 +32,7 @@ object ComponentRegistry {
     )
 
     val categories: LinkedHashMap<String, List<String>> = linkedMapOf(
-        "Rendering 2D" to listOf("SpriteRenderer", "TextRenderer", "Animator", "ParticleEmitter", "Camera", "Tilemap"),
+        "Rendering 2D" to listOf("SpriteRenderer", "TextRenderer", "Animator", "ParticleEmitter", "Light2D", "Camera", "Tilemap"),
         "Rendering 3D" to listOf("MeshRenderer", "ModelAnimator", "Camera3D", "Light", "Terrain"),
         "Physics 2D" to listOf("Rigidbody2D", "Collider2D", "PhysicsMaterial2D", "Joint2D"),
         "Physics 3D" to listOf("Rigidbody3D", "Collider3D"),
@@ -127,17 +128,38 @@ class Camera2D : Component() {
     var postShader = ""
     var shake = 0f // runtime
 
+    // World-space bounds the camera centre is clamped to (level edges).
+    var bounds = false
+    var boundMinX = -20f
+    var boundMinY = -20f
+    var boundMaxX = 20f
+    var boundMaxY = 20f
+
+    /** Follow deadzone in world units; the camera only moves when the target leaves it. 0 = off. */
+    var deadzone = 0f
+
+    // Runtime smooth zoom: > 0 means "ease size towards this value".
+    var zoomTarget = 0f
+    var zoomSpeed = 4f
+
     override fun props() = listOf(
         Prop.F("Size", { size }, { size = it.coerceAtLeast(0.1f) }),
         Prop.Color("Background", { background }, { background = it }),
         Prop.S("Follow Target", { follow }, { follow = it }),
         Prop.F("Follow Smoothing", { smoothing }, { smoothing = it.coerceAtLeast(0f) }),
+        Prop.F("Deadzone", { deadzone }, { deadzone = it.coerceAtLeast(0f) }, 0.25f),
+        Prop.B("Bounds", { bounds }, { bounds = it }),
+        Prop.F("Bound Min X", { boundMinX }, { boundMinX = it }),
+        Prop.F("Bound Min Y", { boundMinY }, { boundMinY = it }),
+        Prop.F("Bound Max X", { boundMaxX }, { boundMaxX = it }),
+        Prop.F("Bound Max Y", { boundMaxY }, { boundMaxY = it }),
+        Prop.F("Zoom Speed", { zoomSpeed }, { zoomSpeed = it.coerceAtLeast(0.1f) }, 0.5f),
         Prop.Choice("Post FX", ComponentRegistry.POST_FX, { postFx }, { postFx = it }),
         Prop.F("FX Intensity", { postIntensity }, { postIntensity = it.coerceIn(0f, 4f) }, 0.05f),
         Prop.Asset("FX Shader", AssetKind.SHADER, { postShader }, { postShader = it }),
     )
 
-    override fun resetRuntime() { shake = 0f }
+    override fun resetRuntime() { shake = 0f; zoomTarget = 0f }
 }
 
 class Rigidbody2D : Component() {
@@ -288,15 +310,33 @@ class ParticleEmitter : Component() {
     var additive = false
     var texture = ""
 
+    // --- professional particle controls
+    /** 0 Cone (direction + spread), 1 Explode (360°), 2 Box (area spawn). */
+    var shape = 0
+    var boxW = 1f
+    var boxH = 1f
+    /** Velocity damping per second (0 = none). */
+    var drag = 0f
+    /** Random acceleration magnitude — smoke, magic, debris swirl. */
+    var turbulence = 0f
+    /** Visual rotation speed in deg/s applied to every particle. */
+    var spin = 0f
+
     // runtime
     val particles = ArrayList<Particle>()
     var accumulator = 0f
     var pendingBurst = 0
 
-    class Particle(var x: Float, var y: Float, var vx: Float, var vy: Float, var age: Float, var life: Float)
+    class Particle(
+        var x: Float, var y: Float, var vx: Float, var vy: Float, var age: Float, var life: Float,
+        var rot: Float = 0f, var spin: Float = 0f,
+    )
 
     override fun props() = listOf(
         Prop.B("Emitting", { emitting }, { emitting = it }),
+        Prop.Choice("Shape", SHAPES, { shape }, { shape = it }),
+        Prop.F("Box Width", { boxW }, { boxW = it.coerceAtLeast(0f) }, 0.1f),
+        Prop.F("Box Height", { boxH }, { boxH = it.coerceAtLeast(0f) }, 0.1f),
         Prop.F("Rate", { rate }, { rate = it.coerceAtLeast(0f) }, 1f),
         Prop.F("Lifetime", { lifetime }, { lifetime = it.coerceAtLeast(0.01f) }),
         Prop.F("Speed", { speed }, { speed = it }),
@@ -307,6 +347,9 @@ class ParticleEmitter : Component() {
         Prop.Color("Start Color", { startColor }, { startColor = it }),
         Prop.Color("End Color", { endColor }, { endColor = it }),
         Prop.F("Gravity", { gravity }, { gravity = it }),
+        Prop.F("Drag", { drag }, { drag = it.coerceAtLeast(0f) }, 0.1f),
+        Prop.F("Turbulence", { turbulence }, { turbulence = it.coerceAtLeast(0f) }, 0.5f),
+        Prop.F("Spin", { spin }, { spin = it }, 5f),
         Prop.I("Max Particles", { maxParticles }, { maxParticles = it.coerceIn(1, 5000) }),
         Prop.B("Additive Blend", { additive }, { additive = it }),
         Prop.Asset("Texture", AssetKind.TEXTURE, { texture }, { texture = it }),
@@ -315,6 +358,39 @@ class ParticleEmitter : Component() {
     override fun resetRuntime() {
         particles.clear(); accumulator = 0f; pendingBurst = 0
     }
+
+    companion object {
+        val SHAPES = listOf("Cone", "Explode", "Box")
+    }
+}
+
+/**
+ * 2D light for the forward sprite renderer. Point lights illuminate world
+ * sprites and tilemaps within [radius]; ambient lights set the base level.
+ * Scenes without any Light2D render full-bright (existing behaviour).
+ */
+class Light2D : Component() {
+    override val type = "Light2D"
+    /** 0 Point (position + radius), 1 Ambient (whole scene base level). */
+    var kind = 0
+    var color = 0xFFFFF4E0.toInt()
+    var intensity = 1f
+    var radius = 6f
+    /** Atmospheric flicker amount (0 = steady) — torches, candles, lamps. */
+    var flicker = 0f
+
+    // runtime
+    var flickerPhase = 0f
+
+    override fun props() = listOf(
+        Prop.Choice("Kind", listOf("Point", "Ambient"), { kind }, { kind = it }),
+        Prop.Color("Color", { color }, { color = it }),
+        Prop.F("Intensity", { intensity }, { intensity = it.coerceIn(0f, 8f) }, 0.05f),
+        Prop.F("Radius", { radius }, { radius = it.coerceAtLeast(0.1f) }, 0.25f),
+        Prop.F("Flicker", { flicker }, { flicker = it.coerceIn(0f, 1f) }, 0.05f),
+    )
+
+    override fun resetRuntime() { flickerPhase = 0f }
 }
 
 class AudioSource : Component() {

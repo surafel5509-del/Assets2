@@ -296,6 +296,7 @@ class PhysicsWorld {
         if (!tm.collide) return emptyList()
         val out = ArrayList<Body>()
         for (tile in tm.tiles(go)) {
+            if (!tm.isCollidable(tile.id)) continue
             val col = Collider2D().also {
                 it.shape = 0; it.layer = tm.layer; it.mask = tm.mask
                 it.width = tile.hw * 2f; it.height = tile.hh * 2f

@@ -15,6 +15,7 @@ import com.sengine.engine.script.ScriptSystem
 import com.sengine.project.Project
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
@@ -537,19 +538,64 @@ class Engine(val project: Project, initialScene: Scene) {
     private fun snapCameraToTarget() {
         val camGo = mainCamera() ?: return
         val cam = camGo.get<Camera2D>()!!
-        if (cam.follow.isBlank()) return
-        val t = scene.find(cam.follow) ?: return
-        camGo.setWorldPosition(t.world.tx, t.world.ty)
+        if (cam.follow.isNotBlank()) {
+            val t = scene.find(cam.follow)
+            if (t != null) camGo.setWorldPosition(t.world.tx, t.world.ty)
+        }
+        clampCameraBounds(camGo, cam)
     }
 
+    /**
+     * Per-frame 2D camera rig: smooth zoom towards [Camera2D.zoomTarget],
+     * follow with optional deadzone, then clamp the centre into level bounds.
+     */
     private fun updateCameraFollow(dt: Float) {
         val camGo = mainCamera() ?: return
         val cam = camGo.get<Camera2D>()!!
-        if (cam.follow.isBlank()) return
-        val t = scene.find(cam.follow) ?: return
+
+        // Smooth zoom (camera.zoomTo from scripts, cinematic pull in/out).
+        if (cam.zoomTarget > 0f) {
+            val k = 1f - exp(-cam.zoomSpeed.coerceAtLeast(0.1f) * dt)
+            cam.size += (cam.zoomTarget - cam.size) * k
+            if (abs(cam.zoomTarget - cam.size) < 0.002f) {
+                cam.size = cam.zoomTarget
+                cam.zoomTarget = 0f
+            }
+        }
+
+        if (cam.follow.isNotBlank()) {
+            val t = scene.find(cam.follow)
+            if (t != null) {
+                val w = camGo.computeWorld()
+                var dx = t.world.tx - w.tx
+                var dy = t.world.ty - w.ty
+                val dz = cam.deadzone
+                if (dz > 0f) {
+                    // Only travel the amount the target pokes outside the deadzone.
+                    dx = when { dx > dz -> dx - dz; dx < -dz -> dx + dz; else -> 0f }
+                    dy = when { dy > dz -> dy - dz; dy < -dz -> dy + dz; else -> 0f }
+                }
+                val k = if (cam.smoothing <= 0f) 1f else (1f - exp(-cam.smoothing * dt))
+                camGo.setWorldPosition(w.tx + dx * k, w.ty + dy * k)
+            }
+        }
+        clampCameraBounds(camGo, cam)
+    }
+
+    /** Keeps the visible rectangle inside the camera's world bounds. */
+    private fun clampCameraBounds(camGo: GameObject, cam: Camera2D) {
+        if (!cam.bounds) return
+        val aspect = (gameView.widthPx.toFloat() / gameView.heightPx.toFloat().coerceAtLeast(1f)).coerceAtLeast(0.1f)
+        val halfW = cam.size * aspect
+        val halfH = cam.size
+        val minX = minOf(cam.boundMinX, cam.boundMaxX)
+        val maxX = maxOf(cam.boundMinX, cam.boundMaxX)
+        val minY = minOf(cam.boundMinY, cam.boundMaxY)
+        val maxY = maxOf(cam.boundMinY, cam.boundMaxY)
         val w = camGo.computeWorld()
-        val k = if (cam.smoothing <= 0f) 1f else (1f - exp(-cam.smoothing * dt))
-        camGo.setWorldPosition(w.tx + (t.world.tx - w.tx) * k, w.ty + (t.world.ty - w.ty) * k)
+        val cx = if (maxX - minX >= halfW * 2f) w.tx.coerceIn(minX + halfW, maxX - halfW) else (minX + maxX) / 2f
+        val cy = if (maxY - minY >= halfH * 2f) w.ty.coerceIn(minY + halfH, maxY - halfH) else (minY + maxY) / 2f
+        if (cx != w.tx || cy != w.ty) camGo.setWorldPosition(cx, cy)
     }
 
     fun updateGameView() {
@@ -577,22 +623,41 @@ class Engine(val project: Project, initialScene: Scene) {
             pe.pendingBurst = 0
             if (!alive) toEmit = 0
             while (toEmit-- > 0 && pe.particles.size < pe.maxParticles) {
-                val ang = Math.toRadians((pe.direction + w.rotationDeg + (Random.nextFloat() - 0.5f) * pe.spread).toDouble())
+                var ox = 0f
+                var oy = 0f
+                val ang = when (pe.shape) {
+                    1 -> Math.toRadians((Random.nextFloat() * 360f).toDouble()) // explode
+                    2 -> { // box area spawn, omnidirectional
+                        ox = (Random.nextFloat() - 0.5f) * pe.boxW
+                        oy = (Random.nextFloat() - 0.5f) * pe.boxH
+                        Math.toRadians((Random.nextFloat() * 360f).toDouble())
+                    }
+                    else -> Math.toRadians((pe.direction + w.rotationDeg + (Random.nextFloat() - 0.5f) * pe.spread).toDouble())
+                }
                 val sp = pe.speed * (0.6f + Random.nextFloat() * 0.8f)
                 pe.particles.add(
                     ParticleEmitter.Particle(
-                        w.tx, w.ty, (cos(ang) * sp).toFloat(), (sin(ang) * sp).toFloat(),
-                        0f, pe.lifetime * (0.7f + Random.nextFloat() * 0.6f)
+                        w.tx + ox, w.ty + oy, (cos(ang) * sp).toFloat(), (sin(ang) * sp).toFloat(),
+                        0f, pe.lifetime * (0.7f + Random.nextFloat() * 0.6f),
+                        rot = Random.nextFloat() * 360f, spin = pe.spin,
                     )
                 )
             }
+            val dragK = if (pe.drag > 0f) (1f - pe.drag * dt).coerceAtLeast(0f) else 1f
+            val turb = pe.turbulence
             val it = pe.particles.iterator()
             while (it.hasNext()) {
                 val p = it.next()
                 p.age += dt
                 if (p.age >= p.life) { it.remove(); continue }
                 p.vy += pe.gravity * dt
+                if (turb > 0f) {
+                    p.vx += (Random.nextFloat() - 0.5f) * 2f * turb * dt
+                    p.vy += (Random.nextFloat() - 0.5f) * 2f * turb * dt
+                }
+                p.vx *= dragK; p.vy *= dragK
                 p.x += p.vx * dt; p.y += p.vy * dt
+                p.rot += p.spin * dt
             }
         }
     }

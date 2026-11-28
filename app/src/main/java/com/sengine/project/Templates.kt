@@ -10,6 +10,7 @@ import com.sengine.engine.core.Rigidbody3D
 import com.sengine.engine.core.Collider2D
 import com.sengine.engine.core.GameObject
 import com.sengine.engine.core.Joint2D
+import com.sengine.engine.core.Light2D
 import com.sengine.engine.core.ParticleEmitter
 import com.sengine.engine.core.PhysicsMaterial2D
 import com.sengine.engine.core.PrefabAsset
@@ -33,7 +34,14 @@ object Templates {
     class Template(val name: String, val description: String, val build: (Project) -> Unit)
 
     // Existing template positions are stable: ProjectsActivity uses indices 1 and 2.
-    val all: List<Template> by lazy { listOf(empty, platformer, shooter, physics, demo3d, animated, blueprintDemo, flappyBird, chase, openWorld, bigEdition) }
+    val all: List<Template> by lazy {
+        listOf(
+            empty, platformer, shooter, physics, demo3d, animated, blueprintDemo,
+            flappyBird, chase, openWorld, bigEdition,
+            // v3.3.0 professional games (appended — indices above stay stable)
+            survival, rpg, fortress,
+        )
+    }
 
     const val NEW_SHADER = """// S Engine effect shader (GLSL ES)
 // Available: uTime, uParam, uTex, uUseTex, uColor, uResolution
@@ -798,5 +806,1070 @@ function update(dt) {
         p.saveScene(s)
         p.writeAsset("Snapshot.scene", SceneSerializer.toJson(s).toString(2))
         p.startScene = "Main"
+    }
+
+    // ================================================================ v3.3.0 professional games
+
+    // ---------------------------------------------------------------- top-down wave survival
+    private val survival = Template(
+        "Zombie Survival",
+        "Top-down wave survival in a torch-lit arena: escalating hordes, auto-fire, pickups, particles and a saved high score."
+    ) { p ->
+        p.writeAsset("SurvivalHero.js", """
+var hp = 5, maxHp = 5, inv = 0, fire = 0, dead = false;
+function start() { hp = maxHp; inv = 0; fire = 0.5; dead = false; }
+function update(dt) {
+    if (dead) {
+        self.setVelocity(0, 0);
+        if (input.tapped || input.aDown) scene.reload();
+        return;
+    }
+    if (inv > 0) {
+        inv -= dt;
+        self.scaleX = 1 + Math.sin(time.time * 42) * 0.14;
+        self.scaleY = self.scaleX;
+    } else { self.scaleX = 1; self.scaleY = 1; }
+    self.setVelocity(input.axisX * 7.5, input.axisY * 7.5);
+    fire -= dt;
+    if (fire <= 0) {
+        var t = nearestZombie();
+        if (t) {
+            fire = 0.3;
+            var dx = t.worldX - self.worldX, dy = t.worldY - self.worldY;
+            var len = Math.sqrt(dx * dx + dy * dy) || 1;
+            var b = scene.spawn("Bullet", self.worldX, self.worldY);
+            if (b) {
+                b.setVelocity(dx / len * 17, dy / len * 17);
+                b.rotation = angleDeg(dx, dy);
+            }
+            self.burst(2);
+            audio.beep();
+        }
+    }
+}
+function nearestZombie() {
+    var best = null, bd = 1e9;
+    var list = scene.findAll("Zombie");
+    for (var i = 0; i < list.length; i++) {
+        var z = list[i];
+        if (!z || !z.active) continue;
+        var d = dist(self.worldX, self.worldY, z.worldX, z.worldY);
+        if (d < bd) { bd = d; best = z; }
+    }
+    return bd < 30 ? best : null;
+}
+function onCollision(other) {
+    if (dead || inv > 0) return;
+    if (other.tag == "Zombie") {
+        hp -= 1;
+        inv = 1.3;
+        scene.shake(0.55);
+        audio.beep();
+        self.burst(8);
+        var d = scene.find("Director");
+        if (d) d.send("onPlayerHit", hp);
+        if (hp <= 0) { dead = true; self.setVelocity(0, 0); scene.shake(1.2); }
+    }
+}
+function heal(n) {
+    if (dead || hp >= maxHp) return false;
+    hp = Math.min(maxHp, hp + n);
+    return true;
+}
+function getHp() { return hp; }
+function isDead() { return dead; }
+""".trimIndent())
+        p.writeAsset("Zombie.js", """
+var hp = 2, speed = 3, flash = 0, dead = false;
+function start() { hp = 2; flash = 0; dead = false; }
+function update(dt) {
+    if (dead) return;
+    var hero = scene.find("Hero");
+    if (!hero) { self.setVelocity(0, 0); return; }
+    var dx = hero.worldX - self.worldX, dy = hero.worldY - self.worldY;
+    var len = Math.sqrt(dx * dx + dy * dy) || 1;
+    if (len < 30) self.setVelocity(dx / len * speed, dy / len * speed);
+    else self.setVelocity(0, 0);
+    if (flash > 0) {
+        flash -= dt;
+        var k = 1 + Math.max(0, flash) * 5;
+        self.scaleX = 1.35 * k; self.scaleY = 1.35 * k;
+    } else { self.scaleX = 1.35; self.scaleY = 1.35; }
+}
+function setSpeed(s) { speed = s; }
+function setHp(h) { hp = h; }
+function hit(dmg) {
+    if (dead) return;
+    hp -= dmg;
+    flash = 0.1;
+    self.burst(5);
+    if (hp <= 0) {
+        dead = true;
+        self.burst(14);
+        audio.beep();
+        if (random() < 0.25) scene.spawn(random() < 0.2 ? "Heart" : "Soul", self.worldX, self.worldY);
+        var d = scene.find("Director");
+        if (d) d.send("addScore", 10);
+        self.destroy();
+    }
+}
+""".trimIndent())
+        p.writeAsset("Bullet.js", """
+var life = 1.5;
+function start() { life = 1.5; }
+function update(dt) {
+    life -= dt;
+    if (life <= 0) self.destroy();
+}
+function onTrigger(other) {
+    if (other.tag == "Zombie") {
+        other.send("hit", 1);
+        self.destroy();
+    } else if (other.tag == "Wall" || other.tag == "Crate") {
+        self.destroy();
+    }
+}
+""".trimIndent())
+        p.writeAsset("Soul.js", """
+function onTrigger(other) {
+    if (other.tag != "Hero") return;
+    var d = scene.find("Director");
+    if (d) d.send("addScore", 15);
+    self.burst(8);
+    audio.beep();
+    self.destroy();
+}
+""".trimIndent())
+        p.writeAsset("Heart.js", """
+function onTrigger(other) {
+    if (other.tag != "Hero") return;
+    var ok = other.send("heal", 1);
+    if (ok === false) {
+        var d = scene.find("Director");
+        if (d) d.send("addScore", 5);
+    }
+    self.burst(8);
+    audio.beep();
+    self.destroy();
+}
+""".trimIndent())
+        p.writeAsset("SurvivalDirector.js", """
+var wave = 0, score = 0, state = "between", between = 2.5, toSpawn = 0, spawnT = 0, hi = 0, over = false;
+function start() {
+    wave = 0; score = 0; state = "between"; between = 2.5; over = false;
+    hi = storage.getNumber("survivalHi", 0);
+}
+function update(dt) {
+    var hero = scene.find("Hero");
+    var wt = scene.find("WaveText");
+    if (hero && hero.send("isDead")) {
+        if (!over) {
+            over = true;
+            if (score > hi) { hi = score; storage.set("survivalHi", hi); }
+        }
+        if (wt) wt.text = "YOU DIED\nScore " + score + "   Best " + hi + "\nTap to retry";
+        return;
+    }
+    if (state == "between") {
+        between -= dt;
+        if (wt) wt.text = "WAVE " + (wave + 1) + " in " + Math.max(0, Math.ceil(between));
+        if (between <= 0) {
+            wave += 1;
+            state = "spawning";
+            toSpawn = 2 + wave * 2;
+            spawnT = 0;
+            if (wt) wt.text = "WAVE " + wave;
+            audio.beep();
+        }
+    } else if (state == "spawning") {
+        spawnT -= dt;
+        if (spawnT <= 0) {
+            spawnT = Math.max(0.25, 1.1 - wave * 0.05);
+            spawnOne();
+            toSpawn -= 1;
+            if (toSpawn <= 0) state = "fighting";
+        }
+    } else if (state == "fighting") {
+        if (scene.count("Zombie") == 0) {
+            state = "between";
+            between = 3;
+            score += wave * 25;
+            if (wt) wt.text = "WAVE " + wave + " CLEARED  +" + (wave * 25);
+        }
+    }
+    var hud = scene.find("HudText");
+    if (hud && hero) hud.text = "HP " + hero.send("getHp") + " / 5    SOULS " + score + "    WAVE " + wave;
+    var hiT = scene.find("HiText");
+    if (hiT) hiT.text = "BEST " + hi;
+}
+function spawnOne() {
+    var hero = scene.find("Hero");
+    if (!hero) return;
+    var ang = random(0, Math.PI * 2);
+    var r = random(13, 17);
+    var x = clamp(hero.worldX + Math.cos(ang) * r, -18.5, 18.5);
+    var y = clamp(hero.worldY + Math.sin(ang) * r, -12.5, 12.5);
+    var z = scene.spawn("Zombie", x, y);
+    if (z) {
+        z.send("setSpeed", Math.min(6.5, 2.7 + wave * 0.2));
+        z.send("setHp", 2 + Math.floor(wave / 3));
+    }
+}
+function addScore(n) { score += n; }
+function onPlayerHit(hp) { }
+function getScore() { return score; }
+""".trimIndent())
+
+        val s = Scene("Main")
+        val cam = camera(s, 9f, 0xFF0D1320, follow = "Hero")
+        cam.get<Camera2D>()!!.let {
+            it.bounds = true
+            it.boundMinX = -21f; it.boundMinY = -15f; it.boundMaxX = 21f; it.boundMaxY = 15f
+            it.deadzone = 1.8f; it.smoothing = 9f
+        }
+        // Night mood: dim blue ambient + warm point lights (Light2D).
+        obj(s, "Ambient", 0f, 0f).add(Light2D().also { l ->
+            l.kind = 1; l.color = 0xFF46548C.toInt(); l.intensity = 0.42f
+        })
+        obj(s, "WallT", 0f, 14f, 44f, 2f).sprite(0xFF243044).box().body(type = 2).also { it.tag = "Wall" }
+        obj(s, "WallB", 0f, -14f, 44f, 2f).sprite(0xFF243044).box().body(type = 2).also { it.tag = "Wall" }
+        obj(s, "WallL", -21f, 0f, 2f, 30f).sprite(0xFF243044).box().body(type = 2).also { it.tag = "Wall" }
+        obj(s, "WallR", 21f, 0f, 2f, 30f).sprite(0xFF243044).box().body(type = 2).also { it.tag = "Wall" }
+        for ((x, y) in listOf(-6f to 5f, 7f to -4f, 0f to -8f, 12f to 7f, -13f to -6f, 4f to 10f)) {
+            obj(s, "Crate", x, y, 2.2f, 2.2f).sprite(0xFF6D4C41).box().body(type = 2).also { it.tag = "Crate" }
+        }
+        for ((x, y) in listOf(-15f to 9f, 14f to -9f, 16f to 10f)) {
+            val fire = obj(s, "Campfire", x, y, 1.1f, 1.1f).sprite(0xFFFF7043, 1)
+            fire.add(Light2D().also { l ->
+                l.kind = 0; l.radius = 6f; l.intensity = 1.15f
+                l.color = 0xFFFFB74D.toInt(); l.flicker = 0.55f
+            })
+            fire.add(ParticleEmitter().also { e ->
+                e.rate = 7f; e.lifetime = 1.1f; e.speed = 1.4f; e.direction = 90f; e.spread = 50f
+                e.startSize = 0.22f; e.endSize = 0.02f
+                e.startColor = 0xFFFFAB40.toInt(); e.endColor = 0x66FF3D00
+                e.gravity = 2.5f; e.maxParticles = 40; e.additive = true; e.shape = 1
+            })
+        }
+        val hero = obj(s, "Hero", -8f, -4f, 1.2f, 1.2f).sprite(0xFF42A5F5, 1)
+            .circleCol().body(gravity = 0f, friction = 0.15f).script("SurvivalHero.js")
+        hero.tag = "Hero"
+        hero.add(ParticleEmitter().also { e ->
+            e.rate = 0f; e.maxParticles = 30; e.startSize = 0.3f; e.endSize = 0.02f
+            e.startColor = 0xFFFFAB40.toInt(); e.endColor = 0x00FF5722
+            e.lifetime = 0.5f; e.speed = 4f; e.spread = 90f
+        })
+        obj(s, "Torch", 0f, 0f, parent = hero).add(Light2D().also { l ->
+            l.kind = 0; l.radius = 7.5f; l.intensity = 1.25f; l.color = 0xFFFFD9A0.toInt()
+        })
+        val zt = obj(s, "Zombie", 0f, -60f, 1.35f, 1.35f).sprite(0xFF66BB6A, 1)
+            .circleCol().body(gravity = 0f, friction = 0.2f).script("Zombie.js")
+        zt.tag = "Zombie"
+        zt.add(ParticleEmitter().also { e ->
+            e.rate = 0f; e.maxParticles = 20; e.startSize = 0.35f; e.endSize = 0.05f
+            e.startColor = 0xFFE53935.toInt(); e.endColor = 0x00B71C1C; e.lifetime = 0.6f; e.speed = 5f
+        })
+        zt.active = false
+        val bt = obj(s, "Bullet", 0f, -62f, 0.5f, 0.28f).sprite(0xFFFFEB3B, 1)
+            .circleCol(trigger = true).script("Bullet.js")
+        bt.active = false
+        val ht = obj(s, "Heart", 0f, -64f, 1f, 1f).sprite(0xFFEF5350, 1)
+            .circleCol(trigger = true).script("Heart.js")
+        ht.active = false
+        for ((x, y) in listOf(-3f to 9f, 10f to 2f, -11f to 1f, 2f to -11f, 17f to -3f, -17f to 12f)) {
+            obj(s, "Soul", x, y, 0.9f, 0.9f).sprite(0xFFBA68C8, 1).circleCol(trigger = true).script("Soul.js")
+        }
+        obj(s, "Director", 0f, 0f).script("SurvivalDirector.js")
+        obj(s, "HudText", -7.6f, 5.4f, parent = cam).text("HP 5", 0.85f).also { it.order = 100 }
+        obj(s, "HiText", 7.2f, 5.4f, parent = cam).text("BEST 0", 0.7f, 0xFFFFD54F).also { it.order = 100 }
+        obj(s, "WaveText", 0f, 1.2f, parent = cam).text("", 1.7f, 0xFFFFD54F).also { it.order = 100 }
+        p.saveScene(s)
+        p.startScene = "Main"
+    }
+
+    // ---------------------------------------------------------------- tilemap RPG with quests and saves
+    private val rpg = Template(
+        "RPG Quest",
+        "Tilemap world with NPC dialogue, a quest chain, slime combat, XP levelling and persistent storage saves."
+    ) { p ->
+        p.writeAsset("RpgPlayer.js", """
+var hp = 6, maxHp = 6, xp = 0, level = 1, crystals = 0, facing = 1, atk = 0, wasB = false, wasA = false, dead = false, inv = 0;
+function start() {
+    if (storage.has("rpg_quest")) {
+        hp = Math.max(1, storage.getNumber("rpg_hp", maxHp));
+        xp = storage.getNumber("rpg_xp", 0);
+        level = storage.getNumber("rpg_lv", 1);
+        maxHp = 6 + (level - 1);
+        crystals = storage.getNumber("rpg_crystals", 0);
+        self.setPosition(storage.getNumber("rpg_x", 0.5), storage.getNumber("rpg_y", 0.5));
+    } else {
+        hp = maxHp; xp = 0; level = 1; crystals = 0;
+    }
+    dead = false; inv = 0;
+}
+function update(dt) {
+    var npc = scene.find("Elder");
+    var nearNpc = !!npc && dist(self.worldX, self.worldY, npc.worldX, npc.worldY) < 2.6;
+    if (dead) {
+        self.setVelocity(0, 0);
+        if (input.tapped) { checkpoint(); scene.reload(); }
+        return;
+    }
+    if (inv > 0) inv -= dt;
+    self.setVelocity(input.axisX * 5.5, input.axisY * 5.5);
+    if (input.axisX > 0.1) facing = 1; else if (input.axisX < -0.1) facing = -1;
+    atk -= dt;
+    if (input.bDown && !wasB && atk <= 0) {
+        atk = 0.35;
+        var hits = scene.overlapCircle(self.worldX + facing * 1.1, self.worldY, 1.1, "Slime");
+        if (hits) {
+            for (var i = 0; i < hits.length; i++) hits[i].send("hurt", 1);
+            audio.beep();
+            scene.shake(0.25);
+        }
+    }
+    wasB = input.bDown;
+    if (input.aDown && !wasA && nearNpc) npc.send("interact");
+    wasA = input.aDown;
+    var st = scene.find("StatsText");
+    if (st) st.text = "LV " + level + "   HP " + hp + "/" + maxHp + "   XP " + xp;
+    var hint = scene.find("HintText");
+    if (hint) hint.text = nearNpc ? "A: talk to the Elder    B: attack" : "Joystick: move    B: attack    A: talk";
+}
+function checkpoint() {
+    storage.set("rpg_hp", maxHp);
+    storage.set("rpg_x", 0.5);
+    storage.set("rpg_y", 0.5);
+}
+function saveMe() {
+    storage.set("rpg_x", self.worldX);
+    storage.set("rpg_y", self.worldY);
+    storage.set("rpg_hp", hp);
+    storage.set("rpg_xp", xp);
+    storage.set("rpg_lv", level);
+    storage.set("rpg_crystals", crystals);
+}
+function damage(n) {
+    if (inv > 0 || dead) return;
+    hp -= n; inv = 1.0; scene.shake(0.4); audio.beep();
+    if (hp <= 0) {
+        hp = 0; dead = true;
+        var t = scene.find("ToastText");
+        if (t) t.text = "You died - tap to return to the shrine";
+    }
+}
+function heal(n) { if (dead) return; hp = Math.min(maxHp, hp + n); }
+function addXp(n) {
+    xp += n;
+    var need = level * 25;
+    while (xp >= need) {
+        xp -= need; level += 1; maxHp += 1; hp = maxHp;
+        audio.beep();
+        var t = scene.find("ToastText");
+        if (t) t.text = "LEVEL UP!  LV " + level + "   max HP " + maxHp;
+        need = level * 25;
+    }
+}
+function addCrystal(n) { crystals += 1; }
+function getCrystals() { return crystals; }
+function isAlive() { return !dead; }
+""".trimIndent())
+        p.writeAsset("RpgElder.js", """
+var open = false, page = 0, grace = 0, wasA = false;
+var intro = ["Welcome, traveller.", "Slimes gather in the wilds.", "Bring me 3 crystals and I will reward you."];
+var need = ["Search near water and stone.", "The forest hides 5 crystals.", "I feel their light from here."];
+var done = ["You found them all!", "Take this blessing, hero.", "You have my gratitude forever."];
+var bless = ["A true hero walks among us.", "Rest by the shrine whenever you like."];
+function currentLines() {
+    var q = storage.getNumber("rpg_quest", 0);
+    if (q >= 3) return bless;
+    if (q == 2) return done;
+    if (q == 1) return need;
+    return intro;
+}
+function interact() {
+    if (open || grace > 0) return;
+    open = true; page = 0; grace = 0.4;
+    show();
+}
+function show() {
+    var d = scene.find("DialogText");
+    var ls = currentLines();
+    if (d) d.text = "Elder:  " + ls[page] + "   [A]";
+}
+function update(dt) {
+    var aNow = input.aDown;
+    if (grace > 0) grace -= dt;
+    if (open && aNow && !wasA && grace <= 0) {
+        page += 1;
+        var ls = currentLines();
+        if (page >= ls.length) {
+            open = false;
+            grace = 0.5; // debounce: the same A press must not reopen the dialogue
+            var d = scene.find("DialogText");
+            if (d) d.text = "";
+            finish();
+        } else { show(); audio.beep(); }
+    }
+    wasA = aNow;
+}
+function finish() {
+    var q = storage.getNumber("rpg_quest", 0);
+    var p = scene.find("Player");
+    if (q == 0) {
+        storage.set("rpg_quest", 1);
+    } else if (q == 2) {
+        storage.set("rpg_quest", 3);
+        if (p) { p.send("addXp", 50); p.send("heal", 99); }
+        var t = scene.find("ToastText");
+        if (t) t.text = "Quest complete!  +50 XP  full heal";
+        audio.beep();
+    }
+}
+""".trimIndent())
+        p.writeAsset("Slime.js", """
+var hp = 2, t = 0, dir = 0, flash = 0, dead = false;
+function start() { t = random(0, 3); dir = random(0, Math.PI * 2); flash = 0; dead = false; }
+function update(dt) {
+    if (dead) return;
+    t -= dt;
+    if (t <= 0) { t = random(1, 2.4); dir = random(0, Math.PI * 2); }
+    var player = scene.find("Player");
+    var vx = 0, vy = 0;
+    if (player) {
+        var dx = player.worldX - self.worldX, dy = player.worldY - self.worldY;
+        var len = Math.sqrt(dx * dx + dy * dy) || 1;
+        if (len < 7.5) { vx = dx / len * 3.2; vy = dy / len * 3.2; }
+        else { vx = Math.cos(dir) * 1.3; vy = Math.sin(dir) * 1.3; }
+    }
+    self.setVelocity(vx, vy);
+    if (flash > 0) { flash -= dt; self.scaleX = 1 + flash * 3; self.scaleY = self.scaleX; }
+    else { self.scaleX = 1; self.scaleY = 1; }
+}
+function hurt(d) {
+    if (dead) return;
+    hp -= d; flash = 0.12; self.burst(6);
+    if (hp <= 0) {
+        dead = true;
+        self.burst(12);
+        audio.beep();
+        var p = scene.find("Player");
+        if (p) p.send("addXp", 10);
+        if (random() < 0.3) scene.spawn("Herb", self.worldX, self.worldY);
+        self.destroy();
+    }
+}
+function onCollision(other) {
+    if (other.tag == "Player") other.send("damage", 1);
+}
+""".trimIndent())
+        p.writeAsset("Crystal.js", """
+function onTrigger(other) {
+    if (other.tag != "Player") return;
+    other.send("addCrystal", 1);
+    var d = scene.find("Director");
+    if (d) d.send("onCrystal");
+    self.burst(10);
+    audio.beep();
+    self.destroy();
+}
+""".trimIndent())
+        p.writeAsset("Herb.js", """
+function onTrigger(other) {
+    if (other.tag != "Player") return;
+    other.send("heal", 2);
+    self.burst(8);
+    audio.beep();
+    self.destroy();
+}
+""".trimIndent())
+        p.writeAsset("RpgDirector.js", """
+var saveT = 0;
+function questLabel(q, cr) {
+    if (q >= 3) return "Quest: blessed by the Elder";
+    if (q == 2) return "Quest: return to the Elder (" + cr + "/3)";
+    if (q == 1) return "Quest: collect crystals (" + cr + "/3)";
+    return "Quest: speak with the Elder";
+}
+function start() { saveT = 3; }
+function update(dt) {
+    var p = scene.find("Player");
+    var qt = scene.find("QuestText");
+    if (p && qt) qt.text = questLabel(storage.getNumber("rpg_quest", 0), p.send("getCrystals"));
+    saveT -= dt;
+    if (saveT <= 0) {
+        saveT = 5;
+        if (p && p.send("isAlive")) p.send("saveMe");
+    }
+}
+function onCrystal() {
+    var p = scene.find("Player");
+    var cr = p ? p.send("getCrystals") : 0;
+    if (storage.getNumber("rpg_quest", 0) == 1 && cr >= 3) {
+        storage.set("rpg_quest", 2);
+        var t = scene.find("ToastText");
+        if (t) t.text = "All crystals found! Return to the Elder.";
+    }
+    if (p) p.send("saveMe");
+}
+""".trimIndent())
+
+        // ---- procedural overworld: 44x26 tile grid (grass / path / stone / water / trees)
+        val mw = 44
+        val mh = 26
+        val grid = Array(mh) { IntArray(mw) { 0 } }
+        fun fill(x0: Int, y0: Int, x1: Int, y1: Int, id: Int) {
+            for (y in y0..y1) for (x in x0..x1) if (x in 0 until mw && y in 0 until mh) grid[y][x] = id
+        }
+        for (x in 0 until mw) { grid[0][x] = 2; grid[mh - 1][x] = 2 }
+        for (y in 0 until mh) { grid[y][0] = 2; grid[y][mw - 1] = 2 }
+        fill(2, 12, mw - 3, 13, 1)      // main path
+        fill(21, 2, 22, mh - 3, 1)      // cross path
+        fill(6, 4, 12, 8, 3)            // pond
+        fill(30, 4, 36, 9, 2)           // stone ruins
+        fill(31, 4, 31, 4, 1)           // doorway
+        for ((x, y) in listOf(5 to 16, 9 to 20, 14 to 4, 17 to 21, 27 to 20, 35 to 18, 40 to 16, 4 to 6, 38 to 22, 24 to 7)) {
+            if (grid[y][x] == 0) grid[y][x] = 4
+        }
+        for ((x, y) in listOf(16 to 17, 26 to 15, 34 to 21, 8 to 10, 19 to 5)) {
+            if (grid[y][x] == 0) grid[y][x] = 2
+        }
+        val mapStr = grid.joinToString(";") { row -> row.joinToString(",") }
+
+        val s = Scene("Main")
+        val cam = camera(s, 8f, 0xFF17251C, follow = "Player")
+        cam.get<Camera2D>()!!.let {
+            it.bounds = true
+            it.boundMinX = -21.5f; it.boundMinY = -12.5f; it.boundMaxX = 21.5f; it.boundMaxY = 12.5f
+            it.smoothing = 7f; it.deadzone = 1.2f
+        }
+        obj(s, "Ambient", 0f, 0f).add(Light2D().also { l ->
+            l.kind = 1; l.color = 0xFFFFFFFF.toInt(); l.intensity = 0.95f
+        })
+        val world = obj(s, "World", -22f, -13f)
+        world.add(Tilemap().also {
+            it.map = mapStr; it.columns = mw; it.rows = mh; it.tileSize = 1f
+            it.collide = true; it.solidIds = "2,3,4"
+            it.palette = "#FF5E9C4A,#FFD7A86E,#FF7E8C99,#FF4FA3C7,#FF2F6B33"
+        })
+        val shrine = obj(s, "Shrine", -2.5f, -2.5f, 1.5f, 1.5f).sprite(0xFFFFD54F, 3)
+        shrine.add(Light2D().also { l ->
+            l.kind = 0; l.radius = 8f; l.intensity = 1.0f; l.color = 0xFFFFE0B2.toInt(); l.flicker = 0.25f
+        })
+        shrine.add(ParticleEmitter().also { e ->
+            e.rate = 3f; e.lifetime = 2f; e.speed = 0.9f; e.spread = 90f; e.direction = 90f
+            e.startSize = 0.16f; e.endSize = 0.02f; e.startColor = 0xFFFFE082.toInt(); e.endColor = 0x00FFD54F
+            e.gravity = -0.4f; e.maxParticles = 30; e.additive = true; e.shape = 1
+        })
+        val elder = obj(s, "Elder", 4.5f, -2.5f, 1.3f, 1.3f).sprite(0xFFBA68C8, 1)
+            .circleCol().body(type = 2).script("RpgElder.js")
+        elder.tag = "NPC"
+        val player = obj(s, "Player", 0.5f, 0.5f, 1.15f, 1.15f).sprite(0xFF42A5F5, 1)
+            .circleCol().body(gravity = 0f, friction = 0f).script("RpgPlayer.js")
+        player.tag = "Player"
+        for ((cx, cy) in listOf(10 to 13, 15 to 6, 33 to 13, 38 to 7, 22 to 4)) {
+            obj(s, "Crystal", cx - 22f + 0.5f, cy - 13f + 0.5f, 1f, 1f)
+                .sprite(0xFF26C6DA, 3).circleCol(trigger = true).script("Crystal.js")
+        }
+        for ((cx, cy) in listOf(12 to 18, 30 to 16, 17 to 8, 8 to 22)) {
+            val sl = obj(s, "Slime", cx - 22f + 0.5f, cy - 13f + 0.5f, 1.2f, 1.2f)
+                .sprite(0xFF8BC34A, 1).circleCol().body(gravity = 0f, friction = 0f).script("Slime.js")
+            sl.tag = "Slime"
+            sl.add(ParticleEmitter().also { e ->
+                e.rate = 0f; e.maxParticles = 16; e.startSize = 0.3f; e.endSize = 0.04f
+                e.startColor = 0xFF9CCC65.toInt(); e.endColor = 0x0033691E; e.lifetime = 0.5f; e.speed = 4f
+            })
+        }
+        val herb = obj(s, "Herb", 0f, -70f, 1f, 1f).sprite(0xFF66BB6A, 3)
+            .circleCol(trigger = true).script("Herb.js")
+        herb.active = false
+        obj(s, "Director", 0f, 0f).script("RpgDirector.js")
+        obj(s, "QuestText", -7f, 5.6f, parent = cam).text("Quest: speak with the Elder", 0.72f, 0xFFFFD54F).also { it.order = 100 }
+        obj(s, "StatsText", 7f, 5.6f, parent = cam).text("LV 1", 0.72f).also { it.order = 100 }
+        obj(s, "ToastText", 0f, 2.4f, parent = cam).text("", 1.1f, 0xFFFFD54F).also { it.order = 101 }
+        obj(s, "DialogText", 0f, -4.6f, parent = cam).text("", 0.85f).also { it.order = 101 }
+        obj(s, "HintText", 0f, -6.6f, parent = cam).text("Joystick: move    B: attack    A: talk", 0.6f, 0xFF9E9E9E).also { it.order = 100 }
+        p.saveScene(s)
+        p.startScene = "Main"
+    }
+
+    // ---------------------------------------------------------------- flagship action platformer
+    private val fortress = Template(
+        "Shadow Fortress",
+        "Flagship action platformer: three levels, patrolling/chasing/flying enemy AI, an AI companion, parallax skies, torchlight, particles, HUD and menus."
+    ) { p ->
+        p.writeAsset("FortressHero.js", """
+var hp = 5, maxHp = 5, score = 0, coins = 0, inv = 0, atkCd = 0, wasB = false, facing = 1, dead = false, won = false;
+function start() {
+    score = storage.getNumber("ff_score", 0);
+    coins = storage.getNumber("ff_coins", 0);
+    hp = maxHp; inv = 0; dead = false; won = false; atkCd = 0;
+    var lvl = storage.getNumber("ff_level", 1);
+    var intro = scene.find("IntroText");
+    if (intro) intro.text = "SHADOW FORTRESS   LEVEL " + lvl + "\nJoystick: move    A: jump    B: slash\nTap to start";
+    var hud0 = scene.find("HudText");
+    if (hud0) hud0.text = "";
+    var ov = scene.find("OverlayText");
+    if (ov) ov.text = "";
+}
+function update(dt) {
+    var intro = scene.find("IntroText");
+    if (intro && intro.text.length > 0) {
+        self.setVelocity(0, self.vy);
+        if (input.tapped || input.aDown || input.bDown) intro.text = "";
+        updateHud();
+        return;
+    }
+    if (won) {
+        self.setVelocity(0, self.vy);
+        if (input.tapped) {
+            var lvl = storage.getNumber("ff_level", 1);
+            if (lvl < 3) {
+                storage.set("ff_level", lvl + 1);
+                scene.load(lvl == 1 ? "Level2" : "Level3");
+            } else {
+                storage.set("ff_level", 1);
+                storage.set("ff_score", 0);
+                storage.set("ff_coins", 0);
+                scene.load("Main");
+            }
+        }
+        return;
+    }
+    if (dead) {
+        self.setVelocity(0, self.vy);
+        var ov = scene.find("OverlayText");
+        if (ov) ov.text = "YOU DIED\nTap to retry";
+        if (input.tapped) scene.reload();
+        return;
+    }
+    if (inv > 0) {
+        inv -= dt;
+        self.scaleX = 1.25 + Math.sin(time.time * 44) * 0.1;
+        self.scaleY = self.scaleX;
+    } else { self.scaleX = 1.25; self.scaleY = 1.25; }
+    if (input.axisX > 0.1) facing = 1; else if (input.axisX < -0.1) facing = -1;
+    var vx = input.axisX * 7.5;
+    var vy = self.vy;
+    if (input.aDown && self.grounded) { vy = 11; audio.beep(); }
+    if (!input.aDown && vy > 5) vy = 5; // variable jump height
+    self.setVelocity(vx, vy);
+    atkCd -= dt;
+    if (input.bDown && !wasB && atkCd <= 0) {
+        atkCd = 0.32;
+        var hits = scene.overlapCircle(self.worldX + facing * 1.2, self.worldY + 0.1, 1.3, "Enemy");
+        if (hits) {
+            for (var i = 0; i < hits.length; i++) hits[i].send("hurt", 1);
+            scene.shake(0.25);
+        }
+        var fx = scene.spawn("Slash", self.worldX + facing * 1.1, self.worldY);
+        if (fx) fx.rotation = facing > 0 ? 0 : 180;
+        audio.beep();
+    }
+    wasB = input.bDown;
+    updateHud();
+}
+function updateHud() {
+    var hud = scene.find("HudText");
+    if (!hud) return;
+    var hearts = "";
+    for (var i = 0; i < maxHp; i++) hearts += i < hp ? "♥" : "♡";
+    hud.text = hearts + "    ◆ " + coins + "    ★ " + score + "    LEVEL " + storage.getNumber("ff_level", 1);
+}
+function hurt(n) {
+    if (dead || inv > 0 || won) return;
+    hp -= n; inv = 1.2;
+    scene.shake(0.6);
+    audio.beep();
+    self.setVelocity(-facing * 6, 7);
+    if (hp <= 0) {
+        hp = 0; dead = true;
+        scene.shake(1.2);
+        self.burst(20);
+    }
+}
+function onCollision(other) {
+    if (other.tag == "Enemy") hurt(1);
+}
+function addCoin(n) {
+    coins += 1; score += 10;
+    storage.set("ff_score", score);
+    storage.set("ff_coins", coins);
+    updateHud();
+}
+function addScore(n) {
+    score += n;
+    storage.set("ff_score", score);
+    updateHud();
+}
+function levelComplete() {
+    if (won || dead) return;
+    won = true;
+    var lvl = storage.getNumber("ff_level", 1);
+    score += 100 * lvl;
+    storage.set("ff_score", score);
+    audio.beep();
+    var ov = scene.find("OverlayText");
+    if (lvl < 3) {
+        if (ov) ov.text = "LEVEL " + lvl + " COMPLETE!\nBonus +" + (100 * lvl) + "\nTap for next level";
+    } else {
+        var best = storage.getNumber("ff_best", 0);
+        if (score > best) { best = score; storage.set("ff_best", best); }
+        if (ov) ov.text = "FORTRESS CONQUERED!\nScore " + score + "    Best " + best + "\nTap to play again";
+    }
+}
+""".trimIndent())
+        p.writeAsset("Patrol.js", """
+var hp = 3, dir = 1, x0 = 0, range = 4, speed = 2.4, flash = 0, dead = false;
+function start() { x0 = self.worldX; dir = random() < 0.5 ? -1 : 1; flash = 0; dead = false; }
+function update(dt) {
+    if (dead) return;
+    if (self.worldX < x0 - range) dir = 1;
+    if (self.worldX > x0 + range) dir = -1;
+    self.setVelocity(dir * speed, self.vy);
+    if (flash > 0) {
+        flash -= dt;
+        var k = 1 + Math.max(0, flash) * 3;
+        self.scaleX = 1.2 * k; self.scaleY = self.scaleX;
+    } else { self.scaleX = 1.2; self.scaleY = 1.2; }
+}
+function hurt(d) {
+    if (dead) return;
+    hp -= d; flash = 0.12; self.burst(6);
+    if (hp <= 0) {
+        dead = true;
+        self.burst(16);
+        audio.beep();
+        var h = scene.find("Hero");
+        if (h) h.send("addScore", 25);
+        if (random() < 0.4) scene.spawn("Coin", self.worldX, self.worldY);
+        self.destroy();
+    }
+}
+""".trimIndent())
+        p.writeAsset("Chaser.js", """
+var hp = 3, dir = 1, x0 = 0, range = 4, flash = 0, dead = false;
+function start() { x0 = self.worldX; dir = random() < 0.5 ? -1 : 1; flash = 0; dead = false; }
+function update(dt) {
+    if (dead) return;
+    var p = scene.find("Hero");
+    var vx = dir * 1.6;
+    if (p) {
+        var dx = p.worldX - self.worldX;
+        var dy = p.worldY - self.worldY;
+        if (Math.abs(dx) < 11 && Math.abs(dy) < 5.5) {
+            vx = sign(dx) * 5.2;
+            if (self.grounded && Math.abs(dx) > 1.6 && random() < 0.04) self.setVelocity(vx, 10.5);
+        } else {
+            if (self.worldX < x0 - range) dir = 1;
+            if (self.worldX > x0 + range) dir = -1;
+            vx = dir * 1.6;
+        }
+    }
+    self.setVelocity(vx, self.vy);
+    if (flash > 0) {
+        flash -= dt;
+        var k = 1 + Math.max(0, flash) * 3;
+        self.scaleX = 1.3 * k; self.scaleY = self.scaleX;
+    } else { self.scaleX = 1.3; self.scaleY = 1.3; }
+}
+function hurt(d) {
+    if (dead) return;
+    hp -= d; flash = 0.12; self.burst(6);
+    if (hp <= 0) {
+        dead = true;
+        self.burst(18);
+        audio.beep();
+        var h = scene.find("Hero");
+        if (h) h.send("addScore", 40);
+        if (random() < 0.4) scene.spawn("Coin", self.worldX, self.worldY);
+        self.destroy();
+    }
+}
+""".trimIndent())
+        p.writeAsset("Flyer.js", """
+var hp = 2, t = 0, flash = 0, dead = false;
+function start() { t = random(0, 6); flash = 0; dead = false; }
+function update(dt) {
+    if (dead) return;
+    t += dt;
+    var vx = Math.cos(t * 1.4) * 2.2;
+    var vy = Math.sin(t * 2.3) * 1.6;
+    var p = scene.find("Hero");
+    if (p) {
+        var dx = p.worldX - self.worldX, dy = p.worldY - self.worldY;
+        var len = Math.sqrt(dx * dx + dy * dy) || 1;
+        if (len < 9) { vx = dx / len * 4.4; vy = dy / len * 4.4; }
+    }
+    self.setVelocity(vx, vy);
+    if (flash > 0) {
+        flash -= dt;
+        var k = 1 + Math.max(0, flash) * 3;
+        self.scaleX = 1.15 * k; self.scaleY = self.scaleX;
+    } else { self.scaleX = 1.15; self.scaleY = 1.15; }
+}
+function hurt(d) {
+    if (dead) return;
+    hp -= d; flash = 0.12; self.burst(6);
+    if (hp <= 0) {
+        dead = true;
+        self.burst(16);
+        audio.beep();
+        var h = scene.find("Hero");
+        if (h) h.send("addScore", 30);
+        if (random() < 0.35) scene.spawn("Coin", self.worldX, self.worldY);
+        self.destroy();
+    }
+}
+""".trimIndent())
+        p.writeAsset("Companion.js", """
+var cool = 0, t = 0;
+function update(dt) {
+    var p = scene.find("Hero");
+    if (!p) return;
+    t += dt; cool -= dt;
+    var behind = p.vx >= 0 ? -1 : 1;
+    var gx = p.worldX + behind * 2.1;
+    var gy = p.worldY + 1.5;
+    var k = Math.min(1, dt * 4.5);
+    self.x = self.x + (gx - self.x) * k;
+    self.y = self.y + (gy - self.y) * k;
+    self.rotation = Math.sin(t * 6) * 14;
+    if (cool <= 0) {
+        var e = nearestEnemy(8);
+        if (e) {
+            cool = 0.9;
+            var dx = e.worldX - self.worldX, dy = e.worldY - self.worldY;
+            var len = Math.sqrt(dx * dx + dy * dy) || 1;
+            var b = scene.spawn("Bolt", self.worldX, self.worldY);
+            if (b) {
+                b.setVelocity(dx / len * 15, dy / len * 15);
+                b.rotation = angleDeg(dx, dy);
+            }
+            audio.beep();
+        }
+    }
+}
+function nearestEnemy(maxD) {
+    var list = scene.findAll("Enemy");
+    var best = null, bd = maxD;
+    for (var i = 0; i < list.length; i++) {
+        var e = list[i];
+        if (!e || !e.active) continue;
+        var d = dist(self.worldX, self.worldY, e.worldX, e.worldY);
+        if (d < bd) { bd = d; best = e; }
+    }
+    return best;
+}
+""".trimIndent())
+        p.writeAsset("Bolt.js", """
+var life = 1.6;
+function start() { life = 1.6; }
+function update(dt) {
+    life -= dt;
+    self.rotation += 540 * dt;
+    if (life <= 0) self.destroy();
+}
+function onTrigger(other) {
+    if (other.tag == "Enemy") {
+        other.send("hurt", 1);
+        self.destroy();
+    } else if (other.tag == "Wall") {
+        self.destroy();
+    }
+}
+""".trimIndent())
+        p.writeAsset("Coin.js", """
+var y0 = 0, x0 = 0;
+function start() { y0 = self.worldY; x0 = self.worldX; }
+function update(dt) {
+    self.rotation += 220 * dt;
+    self.y = y0 + Math.sin(time.time * 4 + x0) * 0.16;
+}
+function onTrigger(other) {
+    if (other.tag != "Hero") return;
+    other.send("addCoin", 1);
+    self.burst(8);
+    audio.beep();
+    self.destroy();
+}
+""".trimIndent())
+        p.writeAsset("Slash.js", """
+var life = 0.2;
+function start() { life = 0.2; }
+function update(dt) {
+    life -= dt;
+    self.rotation += 500 * dt;
+    self.scaleX = 1.6 * (0.6 + life * 2);
+    self.scaleY = self.scaleX;
+    if (life <= 0) self.destroy();
+}
+""".trimIndent())
+        p.writeAsset("Goal.js", """
+function onTrigger(other) {
+    if (other.tag == "Hero") other.send("levelComplete");
+}
+""".trimIndent())
+        p.writeAsset("Spike.js", """
+function onTrigger(other) {
+    if (other.tag == "Hero") other.send("hurt", 1);
+}
+""".trimIndent())
+        p.writeAsset("Parallax.js", """
+var f = 0.3, ox = 0;
+function start() { ox = self.x; }
+function update(dt) {
+    self.x = scene.cameraX * f + ox * (1 - f);
+}
+""".trimIndent())
+
+        for (idx in 1..3) fortressLevel(p, idx)
+        p.startScene = "Main"
+    }
+
+    /** Builds one Shadow Fortress level (1 = Main, 2 = Level2, 3 = Level3). */
+    private fun fortressLevel(p: Project, idx: Int) {
+        val s = Scene(if (idx == 1) "Main" else "Level$idx")
+        val halfW = when (idx) { 1 -> 22f; 2 -> 32f; else -> 18f }
+        val cam = camera(s, 9f, 0xFF0C1024, follow = "Hero")
+        cam.get<Camera2D>()!!.let {
+            it.bounds = true
+            it.boundMinX = -halfW; it.boundMinY = -11f
+            it.boundMaxX = halfW; it.boundMaxY = 12f
+            it.deadzone = 2.4f; it.smoothing = 8f
+        }
+        obj(s, "Ambient", 0f, 0f).add(Light2D().also { l ->
+            l.kind = 1; l.color = 0xFF46548C.toInt(); l.intensity = 0.5f
+        })
+        // parallax background layers (factor applied via script params)
+        obj(s, "Skyline", 0f, 6.5f, 170f, 9f).sprite(0xFF141C36).also { it.order = -20 }
+            .script("Parallax.js", "f=0.1")
+        obj(s, "Hills", 0f, 1f, 170f, 4.5f).sprite(0xFF1E2A52, 1).also { it.order = -15 }
+            .script("Parallax.js", "f=0.28")
+
+        fun ground(x: Float, w: Float, y: Float = -6f) {
+            obj(s, "Wall", x, y, w, 2f).sprite(0xFF37474F).box().body(type = 2).also { it.tag = "Wall" }
+        }
+        fun plat(x: Float, y: Float, w: Float = 4f) {
+            obj(s, "Wall", x, y, w, 0.8f).sprite(0xFF455A64).box().body(type = 2).also { it.tag = "Wall" }
+        }
+        fun spike(x: Float, w: Float = 2.4f) {
+            obj(s, "Spike", x, -4.55f, w, 0.7f).sprite(0xFFFF6F00, 2)
+                .circleCol(trigger = true).script("Spike.js")
+        }
+        fun coin(x: Float, y: Float) {
+            obj(s, "Coin", x, y, 0.9f, 0.9f).sprite(0xFFFFD54F, 1)
+                .circleCol(trigger = true).script("Coin.js")
+        }
+        fun torch(x: Float, y: Float) {
+            val t = obj(s, "Torch", x, y, 0.9f, 1.4f).sprite(0xFFFF7043, 2)
+            t.add(Light2D().also { l ->
+                l.kind = 0; l.radius = 7f; l.intensity = 1.2f
+                l.color = 0xFFFFB74D.toInt(); l.flicker = 0.5f
+            })
+            t.add(ParticleEmitter().also { e ->
+                e.rate = 5f; e.lifetime = 0.9f; e.speed = 1.2f; e.spread = 40f; e.direction = 90f
+                e.startSize = 0.18f; e.endSize = 0.02f
+                e.startColor = 0xFFFFAB40.toInt(); e.endColor = 0x66FF3D00
+                e.gravity = 1.5f; e.maxParticles = 25; e.additive = true; e.shape = 1
+            })
+        }
+        fun enemy(kind: String, x: Float, y: Float, range: Float = 4f) {
+            val e = when (kind) {
+                "chaser" -> obj(s, "Chaser", x, y, 1.3f, 1.3f).sprite(0xFFEC407A, 1)
+                    .circleCol().body(gravity = 1.2f, friction = 0.1f).script("Chaser.js", "range=$range")
+                "flyer" -> obj(s, "Flyer", x, y, 1.15f, 1.15f).sprite(0xFF7E57C2, 1)
+                    .circleCol().body(gravity = 0f, friction = 0f).script("Flyer.js")
+                else -> obj(s, "Patrol", x, y, 1.2f, 1.2f).sprite(0xFFEF5350, 1)
+                    .circleCol().body(gravity = 1.2f, friction = 0.1f).script("Patrol.js", "range=$range")
+            }
+            e.tag = "Enemy"
+            e.add(ParticleEmitter().also { pe ->
+                pe.rate = 0f; pe.maxParticles = 16; pe.startSize = 0.3f; pe.endSize = 0.04f
+                pe.startColor = 0xFFFF5252.toInt(); pe.endColor = 0x00B71C1C
+                pe.lifetime = 0.5f; pe.speed = 4f
+            })
+        }
+        fun goal(x: Float, y: Float) {
+            obj(s, "GoalPole", x - 0.9f, y - 0.4f, 0.18f, 3.6f).sprite(0xFFB0BEC5)
+            obj(s, "Goal", x, y, 1.6f, 2.6f).sprite(0xFF66BB6A, 0)
+                .circleCol(trigger = true).script("Goal.js")
+        }
+
+        // inactive templates used by spawns
+        val slash = obj(s, "Slash", 0f, -100f, 1.6f, 1.6f).sprite(0xFFFFFFFF, 3).script("Slash.js")
+        slash.active = false
+        val bolt = obj(s, "Bolt", 0f, -102f, 0.6f, 0.6f).sprite(0xFF40C4FF, 1)
+            .circleCol(trigger = true).script("Bolt.js")
+        bolt.active = false
+
+        val hero = obj(s, "Hero", -halfW + 4f, -4f, 1.25f, 1.25f).sprite(0xFF42A5F5, 1)
+            .circleCol().body(gravity = 1.35f, friction = 0.05f).script("FortressHero.js")
+        hero.tag = "Hero"
+        obj(s, "Lantern", 0f, 0.4f, parent = hero).add(Light2D().also { l ->
+            l.kind = 0; l.radius = 8.5f; l.intensity = 1.2f; l.color = 0xFFCFE8FF.toInt()
+        })
+        val wisp = obj(s, "Wisp", -halfW + 6.5f, -1.5f, 0.9f, 0.9f).sprite(0xFF80D8FF, 1)
+            .script("Companion.js")
+        wisp.add(ParticleEmitter().also { e ->
+            e.rate = 4f; e.lifetime = 0.8f; e.speed = 0.7f; e.spread = 360f; e.direction = 0f
+            e.startSize = 0.2f; e.endSize = 0.02f
+            e.startColor = 0xFF80D8FF.toInt(); e.endColor = 0x0040C4FF
+            e.gravity = 0f; e.maxParticles = 20; e.additive = true; e.shape = 1
+            e.turbulence = 1.6f; e.spin = 120f
+        })
+
+        when (idx) {
+            1 -> {
+                ground(0f, 46f)
+                plat(-14f, -2f, 6f); plat(-6f, 1f, 5f); plat(2f, -1.5f, 5f)
+                plat(10f, 1.5f, 6f); plat(16f, -1f, 4f)
+                spike(6.5f)
+                coin(-14f, -0.4f); coin(-6f, 2.6f); coin(2f, 0.1f); coin(10f, 3.1f)
+                coin(-2f, -4.4f); coin(14f, -4.4f)
+                enemy("patrol", -10f, -4.4f, 4f)
+                enemy("patrol", 5f, -4.4f, 3f)
+                enemy("flyer", 8f, 3.5f)
+                torch(-18f, -4.2f); torch(0f, -4.2f); torch(18f, -4.2f)
+                goal(19.5f, -3.8f)
+            }
+            2 -> {
+                ground(-20f, 24f); ground(0f, 10f); ground(20f, 24f)
+                plat(-26f, -2f, 5f); plat(-16f, 0.5f, 5f); plat(-10f, 3f, 4f)
+                plat(-2f, -1f, 4f); plat(3f, 2.5f, 4f)
+                plat(12f, -1.5f, 5f); plat(20f, 1f, 5f); plat(27f, 3.5f, 5f)
+                spike(-13f); spike(16f); spike(24f)
+                coin(-26f, -0.4f); coin(-16f, 2.1f); coin(-10f, 4.6f)
+                coin(-2f, 0.5f); coin(3f, 4.1f); coin(12f, 0.1f)
+                coin(20f, 2.6f); coin(27f, 5.1f); coin(-6.5f, -4.4f); coin(6.5f, -4.4f)
+                enemy("patrol", -24f, -4.4f, 3.5f)
+                enemy("patrol", -12f, -4.4f, 3f)
+                enemy("chaser", 2f, -4.4f, 4f)
+                enemy("patrol", 14f, -4.4f, 3f)
+                enemy("flyer", -4f, 4f); enemy("flyer", 18f, 4.5f)
+                torch(-28f, -4.2f); torch(-1f, -4.2f); torch(11f, -4.2f); torch(26f, -4.2f)
+                goal(30f, -3.8f)
+            }
+            else -> {
+                ground(0f, 34f)
+                plat(-12f, -1.5f, 5f); plat(-5f, 1.5f, 5f); plat(2f, 4.5f, 5f); plat(9f, 7f, 6f)
+                plat(-13f, 6f, 4f); plat(14f, 1f, 4f)
+                spike(-8f); spike(6f); spike(0f, 2f)
+                coin(-12f, 0.1f); coin(-5f, 3.1f); coin(2f, 6.1f); coin(9f, 8.6f)
+                coin(-13f, 7.6f); coin(14f, 2.6f); coin(-3f, -4.4f); coin(11f, -4.4f)
+                enemy("patrol", -14f, -4.4f, 3f)
+                enemy("patrol", 4f, -4.4f, 3f)
+                enemy("chaser", -2f, -4.4f, 5f)
+                enemy("chaser", 12f, -4.4f, 3f)
+                enemy("flyer", -8f, 4.5f); enemy("flyer", 6f, 6f); enemy("flyer", 14f, 4f)
+                torch(-16f, -4.2f); torch(-4f, -4.2f); torch(8f, -4.2f); torch(16f, -4.2f)
+                goal(11f, 8.6f)
+            }
+        }
+
+        obj(s, "HudText", -8f, 5.6f, parent = cam).text("", 0.8f).also { it.order = 100 }
+        obj(s, "IntroText", 0f, 1.8f, parent = cam).text("", 1.25f, 0xFFFFD54F).also { it.order = 102 }
+        obj(s, "OverlayText", 0f, 1.2f, parent = cam).text("", 1.45f, 0xFFFFD54F).also { it.order = 103 }
+        p.saveScene(s)
     }
 }

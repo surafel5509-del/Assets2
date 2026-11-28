@@ -77,6 +77,7 @@ class ScriptSystem(val engine: Engine) : PhysicsWorld.Listener {
         put(g, "audio", SAudio(engine))
         put(g, "console", SConsole(engine))
         put(g, "assets", SAssets(engine, this))
+        put(g, "storage", SStorage(engine))
         put(g, "__modules", SModules(this))
         withBudget {
             try { c.evaluateString(g, PRELUDE, "prelude", 1, null) }

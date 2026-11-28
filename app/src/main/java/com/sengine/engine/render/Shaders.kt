@@ -16,6 +16,11 @@ class SpriteProgram(val id: Int) {
     val uTime = GLES20.glGetUniformLocation(id, "uTime")
     val uParam = GLES20.glGetUniformLocation(id, "uParam")
     val uResolution = GLES20.glGetUniformLocation(id, "uResolution")
+    val uModel = GLES20.glGetUniformLocation(id, "uModel")
+    val uLightCount = GLES20.glGetUniformLocation(id, "uLightCount")
+    val uLights = GLES20.glGetUniformLocation(id, "uLights")
+    val uLightColors = GLES20.glGetUniformLocation(id, "uLightColors")
+    val uAmbient = GLES20.glGetUniformLocation(id, "uAmbient")
 }
 
 /** Lit 3D mesh program. */
@@ -145,14 +150,17 @@ class ShaderLibrary(private val project: Project, private val log: (String) -> U
 
         const val SPRITE_VS = """
 uniform mat4 uMVP;
+uniform mat4 uModel;
 uniform vec4 uUV;
 attribute vec2 aPos;
 varying vec2 vP;
 varying vec2 vUV;
+varying vec2 vWorld;
 void main() {
   vP = aPos;
   vec2 t = aPos + 0.5;
   vUV = vec2(mix(uUV.x, uUV.z, t.x), mix(uUV.y, uUV.w, t.y));
+  vWorld = (uModel * vec4(aPos, 0.0, 1.0)).xy;
   gl_Position = uMVP * vec4(aPos, 0.0, 1.0);
 }
 """
@@ -161,6 +169,7 @@ void main() {
 precision mediump float;
 varying vec2 vP;
 varying vec2 vUV;
+varying vec2 vWorld;
 uniform vec4 uColor;
 uniform sampler2D uTex;
 uniform float uUseTex;
@@ -169,6 +178,10 @@ uniform float uAA;
 uniform float uTime;
 uniform float uParam;
 uniform vec2 uResolution;
+uniform int uLightCount;
+uniform vec4 uLights[8];
+uniform vec4 uLightColors[8];
+uniform vec3 uAmbient;
 $effect
 void main() {
   float a = 1.0;
@@ -185,7 +198,20 @@ void main() {
   vec4 c = uColor;
   if (uUseTex > 0.5) c *= texture2D(uTex, vUV);
   c.a *= a;
-  gl_FragColor = effect(c, vUV);
+  vec4 outC = effect(c, vUV);
+  // Forward 2D lighting: skipped entirely when no Light2D is in the scene.
+  if (uLightCount > 0) {
+    vec3 acc = uAmbient;
+    for (int i = 0; i < 8; i++) {
+      if (i >= uLightCount) break;
+      vec2 d = uLights[i].xy - vWorld;
+      float dist = length(d);
+      float att = 1.0 - clamp(dist / max(uLights[i].z, 0.001), 0.0, 1.0);
+      acc += uLightColors[i].rgb * (uLights[i].w * att * att);
+    }
+    outC.rgb *= acc;
+  }
+  gl_FragColor = outC;
 }
 """
 

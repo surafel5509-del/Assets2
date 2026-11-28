@@ -10,10 +10,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -64,6 +67,7 @@ import com.sengine.engine.render.ModelFormatRegistry
 import com.sengine.engine.render.SceneRenderer
 import com.sengine.engine.render.Tool
 import com.sengine.project.AtlasCache
+import com.sengine.project.AssetZipImporter
 import com.sengine.project.BigEditionAssets
 import com.sengine.project.MaterialCache
 import com.sengine.project.Project
@@ -91,6 +95,9 @@ class EditorActivity : AppCompatActivity(), EditorHost {
     private lateinit var consoleText: TextView
     private lateinit var consoleScroll: ScrollView
     private lateinit var assetsRow: LinearLayout
+    private var assetQuery = ""
+    private lateinit var tilePaintBtn: TextView
+    private lateinit var tilePalette: LinearLayout
     private lateinit var assetsScroll: HorizontalScrollView
     private lateinit var hierarchyPanel: View
     private lateinit var inspectorPanel: View
@@ -130,6 +137,10 @@ class EditorActivity : AppCompatActivity(), EditorHost {
 
     private val archiveLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importArchive(uri)
+    }
+
+    private val assetZipLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importAssetZip(uri)
     }
 
     private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -177,7 +188,7 @@ class EditorActivity : AppCompatActivity(), EditorHost {
         inspector.rebuild()
         refreshAssets()
         updateModeUi()
-        appendConsole(0, "S Engine 3.2.0 — project '${project.name}', scene '${scene.name}'")
+        appendConsole(0, "S Engine 3.3.0 — project '${project.name}', scene '${scene.name}'")
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -252,6 +263,7 @@ class EditorActivity : AppCompatActivity(), EditorHost {
         for ((tool, glyph) in listOf(Tool.HAND to "✋", Tool.MOVE to "✥", Tool.ROTATE to "⟳", Tool.SCALE to "⤢")) {
             toolButtons[tool] = tbtn(glyph) { setTool(tool) }
         }
+        tilePaintBtn = tbtn("🖌") { toggleTilePaint() }
         modeBtn = tbtn("2D") { toggle3D() }
         tbtn("📊") { state.showProfiler = !state.showProfiler }
         sep()
@@ -268,6 +280,14 @@ class EditorActivity : AppCompatActivity(), EditorHost {
         tbtn("▤") { toggle(inspectorPanel) }
         val tbScroll = HorizontalScrollView(this).apply { addView(tb); isHorizontalScrollBarEnabled = false; setBackgroundColor(C.HEADER) }
         root.addView(tbScroll, lp(MATCH, WRAP))
+
+        // Tile-painting palette — revealed by the 🖌 toolbar button.
+        tilePalette = hbox().apply {
+            setBackgroundColor(C.HEADER)
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            visibility = View.GONE
+        }
+        root.addView(tilePalette, lp(MATCH, WRAP))
 
         // ---- middle
         val middle = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -328,6 +348,24 @@ class EditorActivity : AppCompatActivity(), EditorHost {
         tabAssets = button("Assets", C.HEADER) { showTab(1) }.apply { textSize = 12f }
         tabs.addView(tabConsole); tabs.addView(tabAssets)
         tabs.addView(View(this), lp(0, 1, 1f))
+        val assetSearch = EditText(this).apply {
+            hint = "⌕ Search assets"
+            textSize = 12f
+            isSingleLine = true
+            setTextColor(0xFFE6EDF3.toInt())
+            setHintTextColor(0xFF8A94A6.toInt())
+            background = round(C.PANEL2, dp(6).toFloat())
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    assetQuery = s?.toString() ?: ""
+                    refreshAssets()
+                }
+            })
+        }
+        tabs.addView(assetSearch, lp(dp(150), WRAP).margins(dp(4), 0, dp(4), 0))
         assetButtons = hbox()
         assetButtons.addView(button("+ Script") { newScriptDialog { refreshAssets(); openScript(it) } }.apply { textSize = 12f }, lp(WRAP, WRAP).margins(dp(2), 0, dp(2), 0))
         assetButtons.addView(button("🛒 Store") { startActivity(Intent(this, AssetStoreActivity::class.java).putExtra("project", project.name)) }.apply { textSize = 12f }, lp(WRAP, WRAP).margins(dp(2), 0, dp(2), 0))
@@ -337,6 +375,7 @@ class EditorActivity : AppCompatActivity(), EditorHost {
         assetButtons.addView(button("+ Sprite") { newAssetDialog("New Sprite", "NewSprite", "sprite", { BigEditionAssets.SPRITE }) }.apply { textSize = 12f }, lp(WRAP, WRAP).margins(dp(2), 0, dp(2), 0))
         assetButtons.addView(button("+ Sheet") { newAssetDialog("New Sprite Sheet", "NewSpriteSheet", "sheet", { BigEditionAssets.SHEET }) }.apply { textSize = 12f }, lp(WRAP, WRAP).margins(dp(2), 0, dp(2), 0))
         assetButtons.addView(button("+ Data") { anchor -> dataAssetMenu(anchor) }.apply { textSize = 12f }, lp(WRAP, WRAP).margins(dp(2), 0, dp(2), 0))
+        assetButtons.addView(button("Import ZIP") { assetZipLauncher.launch(arrayOf("application/zip", "*/*")) }.apply { textSize = 12f }, lp(WRAP, WRAP).margins(dp(2), 0, dp(2), 0))
         assetButtons.addView(button("Import Bundle") { archiveLauncher.launch(arrayOf("application/zip", "application/vnd.rar", "application/x-rar-compressed", "application/octet-stream", "*/*")) }.apply { textSize = 12f }, lp(WRAP, WRAP).margins(dp(2), 0, dp(2), 0))
         assetButtons.addView(button("Import Model") { importKind = AssetKind.MODEL; importLauncher.launch(arrayOf("*/*")) }.apply { textSize = 12f }, lp(WRAP, WRAP).margins(dp(2), 0, dp(2), 0))
         assetButtons.addView(button("Import Image") { importKind = AssetKind.TEXTURE; importLauncher.launch(arrayOf("image/*")) }.apply { textSize = 12f }, lp(WRAP, WRAP).margins(dp(2), 0, dp(2), 0))
@@ -383,8 +422,57 @@ class EditorActivity : AppCompatActivity(), EditorHost {
         for ((tool, b) in toolButtons) b.setButtonColor(if (tool == t) C.ACCENT else C.PANEL2)
     }
 
+    // ---------------------------------------------------------------- tile paint
+    private fun toggleTilePaint() {
+        if (state.tilePaint) { exitTilePaint(); return }
+        val sel = synchronized(engine.lock) { engine.scene.findById(state.selectedId) }
+        val tm = sel?.get<com.sengine.engine.core.Tilemap>()
+        if (tm == null) { toast("Select an object with a Tilemap first"); return }
+        state.tilePaint = true
+        state.tileErase = false
+        tilePaintBtn.setButtonColor(C.ACCENT)
+        buildTilePalette(tm)
+        tilePalette.visibility = View.VISIBLE
+    }
+
+    private fun exitTilePaint() {
+        if (!::tilePaintBtn.isInitialized || !state.tilePaint) return
+        state.tilePaint = false
+        tilePaintBtn.setButtonColor(C.PANEL2)
+        if (::tilePalette.isInitialized) tilePalette.visibility = View.GONE
+    }
+
+    private fun buildTilePalette(tm: com.sengine.engine.core.Tilemap) {
+        tilePalette.removeAllViews()
+        fun pbtn(text: String, bg: Int, fg: Int = C.TEXT, onClick: () -> Unit) {
+            val b = button(text, bg, fg) { onClick() }.apply { textSize = 12f }
+            tilePalette.addView(b, lp(WRAP, WRAP).margins(dp(2), 0, dp(2), 0))
+        }
+        fun readableFg(bg: Int): Int {
+            val lum = 0.299 * ((bg shr 16) and 0xFF) + 0.587 * ((bg shr 8) and 0xFF) + 0.114 * (bg and 0xFF)
+            return if (lum < 140) 0xFFFFFFFF.toInt() else 0xFF1B2533.toInt()
+        }
+        pbtn("✓ Done", C.GREEN, 0xFF102018.toInt()) { exitTilePaint() }
+        pbtn(if (state.tileErase) "🗑 Erasing" else "🗑 Erase",
+            if (state.tileErase) C.ACCENT else C.PANEL2) {
+            state.tileErase = true
+            buildTilePalette(tm)
+        }
+        val count = (tm.columns * tm.rows).coerceAtMost(96)
+        for (id in 0 until count) {
+            val bg = tm.colorFor(id)
+            val selected = !state.tileErase && state.tilePaintId == id
+            pbtn(if (selected) "✓$id" else "$id", if (selected) C.ACCENT else bg, readableFg(bg)) {
+                state.tileErase = false
+                state.tilePaintId = id
+                buildTilePalette(tm)
+            }
+        }
+    }
+
     private fun updateModeUi() {
         val m = engine.mode
+        if (m != Engine.Mode.EDIT) exitTilePaint()
         playBtn.text = if (m == Engine.Mode.EDIT) "▶" else "■"
         playBtn.setButtonColor(if (m == Engine.Mode.EDIT) C.PANEL2 else C.GREEN)
         pauseBtn.setButtonColor(if (m == Engine.Mode.PAUSED) C.YELLOW else C.PANEL2)
@@ -405,6 +493,7 @@ class EditorActivity : AppCompatActivity(), EditorHost {
 
     override fun select(id: Long) {
         currentFocus?.let { it.clearFocus(); hideKeyboard(it) }
+        if (state.tilePaint && id != state.selectedId) exitTilePaint()
         state.selectedId = id
         hierarchy.selectedId = id
         hierarchy.notifyDataSetChanged()
@@ -745,7 +834,7 @@ class EditorActivity : AppCompatActivity(), EditorHost {
                 t == "Toggle Bottom Panel" -> toggle(bottomPanel)
                 t == "Script API Reference" -> showText("Script API", ScriptEditorActivity.API_DOC)
                 t.startsWith("About") -> showText("About S Engine",
-                    "S Engine 3.2.0\n\nA 2D & 3D game engine and editor that runs entirely on your Android device.\n\n" +
+                    "S Engine 3.3.0\n\nA 2D & 3D game engine and editor that runs entirely on your Android device.\n\n" +
                         "• 3D: meshes, OBJ models, Blinn-Phong + spot lights, orthographic cameras, fog, sky, physics\n" +
                         "• Sprite sheet editor: grid / cell / auto slicing, frame packing, atlases & clips\n" +
                         "• Sprite animation editor, asset store, visual blueprints, GLSL shaders & post FX\n" +
@@ -832,9 +921,16 @@ class EditorActivity : AppCompatActivity(), EditorHost {
     fun refreshAssets() {
         if (!::assetsRow.isInitialized) return
         assetsRow.removeAllViews()
-        val assets = project.listAssets()
-        if (assets.isEmpty()) assetsRow.addView(label("No assets yet. Create a script or import images / sounds.", 12f, C.DIM).apply { setPadding(dp(8), dp(20), 0, 0) })
-        for (name in assets) assetsRow.addView(assetCard(name), lp(dp(88), MATCH).margins(dp(3), 0, dp(3), 0))
+        val q = assetQuery.trim()
+        val all = project.listAssets()
+        val assets = if (q.isEmpty()) all else all.filter { it.contains(q, ignoreCase = true) }
+        when {
+            assets.isEmpty() && q.isEmpty() ->
+                assetsRow.addView(label("No assets yet. Create a script or import images / sounds.", 12f, C.DIM).apply { setPadding(dp(8), dp(20), 0, 0) })
+            assets.isEmpty() ->
+                assetsRow.addView(label("No assets match \"$q\".", 12f, C.DIM).apply { setPadding(dp(8), dp(20), 0, 0) })
+            else -> for (name in assets) assetsRow.addView(assetCard(name), lp(dp(88), MATCH).margins(dp(3), 0, dp(3), 0))
+        }
     }
 
     private fun assetCard(name: String): View {
@@ -1183,6 +1279,25 @@ class EditorActivity : AppCompatActivity(), EditorHost {
             if (it.moveToFirst()) return it.getString(0)
         }
         return fallback
+    }
+
+    /** Installs a source zip of loose assets (images/sounds/scripts/fonts/data...). */
+    private fun importAssetZip(uri: Uri) {
+        if (engine.mode != Engine.Mode.EDIT) { toast("Stop play mode before importing assets"); return }
+        try {
+            val display = queryDisplayName(uri, "assets.zip")
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: run { toast("Could not read file"); return }
+            val result = AssetZipImporter.importBytes(project, bytes, display)
+            refreshAssets()
+            val suffix = if (result.skipped > 0) " (${result.skipped} skipped)" else ""
+            toast("Imported ${result.imported.size} asset(s)$suffix")
+            if (result.imported.isNotEmpty()) {
+                appendConsole(0, "ZIP import: " + result.imported.joinToString(", "))
+            } else appendConsole(1, "ZIP import: no supported assets found in $display")
+        } catch (e: Exception) {
+            toast("ZIP import failed: ${e.message}")
+        }
     }
 
     private fun importArchive(uri: Uri, displayHint: String? = null) {

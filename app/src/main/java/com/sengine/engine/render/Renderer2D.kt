@@ -26,6 +26,24 @@ class Renderer2D {
     var resW = 1f
     var resH = 1f
 
+    // ---- 2D forward lighting (Light2D). count == 0 keeps the legacy full-bright path.
+    /** SceneRenderer clears this for emissive draws (UI, text, particles, overlays). */
+    var lightsOn = true
+    private var lightCount = 0
+    private val lightData = FloatArray(8 * 4)       // x, y, radius, intensity
+    private val lightColorData = FloatArray(8 * 4)  // r, g, b, 0
+    private var ambR = 1f
+    private var ambG = 1f
+    private var ambB = 1f
+
+    /** Uploads this frame's 2D lights (collected by SceneRenderer). */
+    fun setLights(count: Int, data: FloatArray, colors: FloatArray, ar: Float, ag: Float, ab: Float) {
+        lightCount = count.coerceIn(0, 8)
+        System.arraycopy(data, 0, lightData, 0, minOf(data.size, lightData.size))
+        System.arraycopy(colors, 0, lightColorData, 0, minOf(colors.size, lightColorData.size))
+        ambR = ar; ambG = ag; ambB = ab
+    }
+
     fun init(shaders: ShaderLibrary) {
         this.shaders = shaders
         lineProg = GL.compile(LINE_VS, LINE_FS)
@@ -77,6 +95,16 @@ class Renderer2D {
         if (p.uTime >= 0) GLES20.glUniform1f(p.uTime, time)
         if (p.uParam >= 0) GLES20.glUniform1f(p.uParam, param)
         if (p.uResolution >= 0) GLES20.glUniform2f(p.uResolution, resW, resH)
+        if (p.uModel >= 0) GLES20.glUniformMatrix4fv(p.uModel, 1, false, modelM, 0)
+        if (p.uLightCount >= 0) {
+            val n = if (lightsOn) lightCount else 0
+            GLES20.glUniform1i(p.uLightCount, n)
+            if (n > 0) {
+                GLES20.glUniform4fv(p.uLights, 8, lightData, 0)
+                GLES20.glUniform4fv(p.uLightColors, 8, lightColorData, 0)
+                GLES20.glUniform3f(p.uAmbient, ambR, ambG, ambB)
+            }
+        }
         if (tex != null) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex.id)
