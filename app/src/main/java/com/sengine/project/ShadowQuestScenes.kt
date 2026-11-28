@@ -172,19 +172,17 @@ object ShadowQuestScenes {
 
         // ---- title art
         val titleGroup = obj(s, "TitleGroup", 0f, 0f)
-        val hero = obj(s, "MenuHero", -3.2f, -3.1f, parent = titleGroup)
+        val hero = obj(s, "MenuHero", -4.3f, -2.6f, parent = titleGroup)
         hero.sprite("hero_idle.png").also { it.order = 20; it.scaleX = 3.4f; it.scaleY = 3.4f }
         hero.anim("hero_idle.anim")
         hero.script("MenuHero.js")
-        val glow = obj(s, "TitleGlow", 0f, 2.4f)
+        val glow = obj(s, "TitleGlow", 0f, 2.55f)
         glow.sprite("light_magic.png", 0x88C77DFF).also { it.order = 5; it.scaleX = 6f; it.scaleY = 6f }
         glow.script("Mote.js", "mote=glow")
-        val logo = obj(s, "TitleLogo", 0f, 2.5f)
-        logo.sprite("logo.png").also { it.order = 10; it.scaleX = 7.5f; it.scaleY = 2.4f }
-        obj(s, "TitleText", 0f, 3.6f).text("SHADOW QUEST", 1.35f, 0xFFFFE6B0).also {
-            it.order = 30; it.getAny<TextRenderer>()!!.screenSpace = false
-        }
-        obj(s, "TitleSub", 0f, 2.05f).text("THE LOST KINGDOM", 0.55f, 0xFFB7C9DA).also { it.order = 30 }
+        val logo = obj(s, "TitleLogo", 0f, 2.6f)
+        // 456x76 wordmark: 10.2 x 1.7 world units keeps the pixel grid crisp
+        logo.sprite("logo.png").also { it.order = 10; it.scaleX = 10.2f; it.scaleY = 1.7f }
+        obj(s, "TitleSub", 0f, 1.55f).text("THE LOST KINGDOM", 0.62f, 0xFFBFD2E4).also { it.order = 30 }
 
         // ---- menu UI canvas
         val canvas = uiRoot(s, "MenuCanvas")
@@ -219,9 +217,9 @@ object ShadowQuestScenes {
         // ---- settings screen
         val settings = obj(s, "SettingsRoot", 0f, 0f, parent = canvas)
         settings.active = false
-        panel(s, settings, "SettingsPanel", 0.5f, 0.52f, 0.62f, 0.66f, 0xF00C1420.toLong(), "ui_panel.png", 140)
+        panel(s, settings, "SettingsPanel", 0.5f, 0.52f, 0.62f, 0.66f, 0xF00C1420, "ui_panel.png", 140)
         uiText(s, settings, "SettingsTitle", 0.5f, 0.80f, 0.5f, 0.07f, "SETTINGS", 0.05f, ACCENT.toLong(), order = 150)
-        uiText(s, settings, "SettingsHint", 0.5f, 0.745f, 0.52f, 0.03f, "AUDIO, FEEDBACK & SAVED PROGRESS", 0.018f, DIM.toLong(), order = 150)
+        uiText(s, settings, "SettingsHint", 0.5f, 0.745f, 0.52f, 0.03f, "AUDIO, FEEDBACK AND SAVED PROGRESS", 0.018f, DIM.toLong(), order = 150)
         val settingsRows = listOf(
             Triple("KeyFx", "SOUND FX", "SOUND FX"), Triple("KeyMusic", "MUSIC", "MUSIC"),
             Triple("KeyShake", "SCREEN SHAKE", "SCREEN SHAKE"),
@@ -239,9 +237,9 @@ object ShadowQuestScenes {
         // ---- level select
         val levels = obj(s, "LevelsRoot", 0f, 0f, parent = canvas)
         levels.active = false
-        panel(s, levels, "LevelsPanel", 0.5f, 0.52f, 0.80f, 0.72f, 0xF00C1420.toLong(), "ui_panel.png", 140)
+        panel(s, levels, "LevelsPanel", 0.5f, 0.52f, 0.80f, 0.72f, 0xF00C1420, "ui_panel.png", 140)
         uiText(s, levels, "LevelsTitle", 0.5f, 0.815f, 0.6f, 0.07f, "THE FIVE KINGDOMS", 0.045f, ACCENT.toLong(), order = 150)
-        uiText(s, levels, "LevelsHint", 0.5f, 0.765f, 0.6f, 0.03f, "CLEAR A KINGDOM TO SEAL THE NEXT SEAL", 0.018f, DIM.toLong(), order = 150)
+        uiText(s, levels, "LevelsHint", 0.5f, 0.765f, 0.6f, 0.03f, "CLEAR A KINGDOM TO UNSEAL THE NEXT", 0.018f, DIM.toLong(), order = 150)
         val kingdomNames = listOf("ENCHANTED FOREST", "DARK CAVE", "FORGOTTEN DESERT", "FROZEN MOUNTAINS", "SHADOW KING'S CASTLE")
         kingdomNames.forEachIndexed { i, name ->
             val x = 0.19f + i * 0.155f
@@ -265,7 +263,7 @@ object ShadowQuestScenes {
         // ---- credits
         val credits = obj(s, "CreditsRoot", 0f, 0f, parent = canvas)
         credits.active = false
-        panel(s, credits, "CreditsPanel", 0.5f, 0.5f, 0.68f, 0.60f, 0xF00C1420.toLong(), "ui_panel.png", 140)
+        panel(s, credits, "CreditsPanel", 0.5f, 0.5f, 0.68f, 0.60f, 0xF00C1420, "ui_panel.png", 140)
         uiText(s, credits, "CreditsTitle", 0.5f, 0.70f, 0.5f, 0.07f, "SHADOW QUEST", 0.05f, ACCENT.toLong(), order = 150)
         uiText(s, credits, "CreditsBody", 0.5f, 0.53f, 0.60f, 0.22f,
             "THE LOST KINGDOM\n\nDESIGN, ART & CODE  ·  S ENGINE TEAM\nMUSIC & SOUND  ·  SYNTHESIZED IN ENGINE\n\nMADE WITH S ENGINE 3.1\nEVERY SPRITE, TILE AND SOUND IS GENERATED AT RUNTIME", 0.020f, TEXT.toLong(), 1, order = 150)
@@ -592,7 +590,7 @@ object ShadowQuestScenes {
         val canvas = uiRoot(s, "HudCanvas")
 
         // top-left: health + energy
-        panel(s, canvas, "HpPanel", 0.155f, 0.925f, 0.27f, 0.115f, 0xB00A1118.toLong(), "ui_panel_wide.png", 200)
+        panel(s, canvas, "HpPanel", 0.155f, 0.925f, 0.27f, 0.115f, 0xB00A1118, "ui_panel_wide.png", 200)
         uiText(s, canvas, "WorldNameText", 0.155f, 0.968f, 0.24f, 0.032f, meta.title.uppercase(), 0.022f, meta.accent.toLong(), order = 210)
         uiText(s, canvas, "WorldSubText", 0.155f, 0.945f, 0.24f, 0.026f, "WORLD " + meta.id, 0.017f, DIM.toLong(), order = 210)
         uiBar(s, canvas, "HpFill", 0.155f, 0.905f, 0.24f, 0.026f, RED, 0xFF2A0F14.toInt(), 1f, 205)
@@ -619,7 +617,7 @@ object ShadowQuestScenes {
         }
 
         // top-right: currency + world number
-        panel(s, canvas, "CurrencyPanel", 0.86f, 0.93f, 0.235f, 0.09f, 0xB00A1118.toLong(), "ui_panel_wide.png", 200)
+        panel(s, canvas, "CurrencyPanel", 0.86f, 0.93f, 0.235f, 0.09f, 0xB00A1118, "ui_panel_wide.png", 200)
         val coin = obj(s, "GoldIcon", 0f, 0f, parent = canvas)
         coin.add(UIRect().also { it.anchorX = 0.755f; it.anchorY = 0.93f; it.width = 0.022f; it.height = 0.038f })
         coin.add(UIImage().also { it.texture = "coin.png" })
@@ -637,7 +635,7 @@ object ShadowQuestScenes {
         val bossRoot = obj(s, "BossBarRoot", 0f, 0f, parent = canvas)
         bossRoot.active = false
         bossRoot.add(UIRect().also { it.anchorX = 0.5f; it.anchorY = 0.5f; it.width = 0f; it.height = 0f })
-        panel(s, bossRoot, "BossPanel", 0.5f, 0.845f, 0.52f, 0.10f, 0xC0080C14.toLong(), "ui_panel_wide.png", 240)
+        panel(s, bossRoot, "BossPanel", 0.5f, 0.845f, 0.52f, 0.10f, 0xC0080C14, "ui_panel_wide.png", 240)
         uiText(s, bossRoot, "BossName", 0.5f, 0.872f, 0.48f, 0.032f, "GUARDIAN", 0.024f, VIOLET.toLong(), order = 250)
         uiBar(s, bossRoot, "BossFill", 0.5f, 0.845f, 0.47f, 0.022f, 0xFFB03C9A.toInt(), 0xFF2A1026.toInt(), 1f, 245)
         uiText(s, bossRoot, "BossPhaseText", 0.5f, 0.822f, 0.3f, 0.024f, "PHASE I", 0.016f, 0xFFC77DFF.toInt().toLong(), order = 250)
@@ -663,7 +661,7 @@ object ShadowQuestScenes {
         val banner = obj(s, "BannerRoot", 0f, 0f, parent = gmCanvas)
         // banner (world intro / checkpoint / new power)
         banner.active = false
-        panel(s, banner, "BannerPanel", 0.5f, 0.62f, 0.64f, 0.14f, 0xCC0A1220.toLong(), "ui_panel_wide.png", 260)
+        panel(s, banner, "BannerPanel", 0.5f, 0.62f, 0.64f, 0.14f, 0xCC0A1220, "ui_panel_wide.png", 260)
         uiText(s, banner, "BannerTitle", 0.5f, 0.638f, 0.6f, 0.06f, "", 0.04f, ACCENT.toLong(), order = 265)
         uiText(s, banner, "BannerSub", 0.5f, 0.60f, 0.6f, 0.04f, "", 0.022f, DIM.toLong(), order = 265)
 
