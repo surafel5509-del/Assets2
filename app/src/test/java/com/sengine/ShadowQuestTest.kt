@@ -610,4 +610,15 @@ class ShadowQuestTest {
         r.frames(60)
         assertTrue("QUIT must reach the host (engine.onQuitRequested)", quit)
     }
+
+    @Test
+    fun projectCreationIsFastEnoughForTheEditor() {
+        val t0 = System.nanoTime()
+        val p = game()
+        val ms = (System.nanoTime() - t0) / 1e6
+        println("SQ install: ${"%.0f".format(ms)} ms, assets=${p.listAssets().size}, scenes=${p.listScenes().size}")
+        assertTrue("template creation should feel instant (${ms}ms)", ms < 20000)
+        val size = p.dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        println("SQ install: ${size / 1024} KB on disk")
+    }
 }
