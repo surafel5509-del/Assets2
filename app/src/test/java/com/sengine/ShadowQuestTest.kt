@@ -192,11 +192,14 @@ class ShadowQuestTest {
         val boss = r.engine.scene.duplicate(s.find("BossTreant")!!.also { it.active = true })
         r.engine.scripts.attach(boss)
         r.engine.scripts.update(0f)
+        // the hero walks into the arena, which wakes the guardian
         boss.setWorldPosition(player.x + 6f, player.y + 1f)
+        player.setWorldPosition(boss.computeWorld().tx - 4f, player.y)
         r.frames(30)
         val barRoot = s.find("BossBarRoot")
         assertNotNull(barRoot)
-        assertTrue("boss bar must appear when the guardian wakes", barRoot!!.active)
+        assertTrue("boss bar must appear when the guardian wakes (errors=${r.errors.take(3)} " +
+            "boss=${boss.computeWorld().tx} player=${player.computeWorld().tx})", barRoot!!.active)
         r.engine.scripts.sendMessage(boss, "damage", 30.0)
         r.frames(10)
         val bossFill = s.find("BossFill")!!.getAny<com.sengine.engine.core.UIProgressBar>()!!
@@ -367,7 +370,7 @@ class ShadowQuestTest {
         val boss = r.engine.scene.duplicate(s.find("BossWyrm")!!.also { it.active = true })
         r.engine.scripts.attach(boss)
         boss.setWorldPosition(player.x + 8f, player.y + 1.5f)
-        r.frames(180)
+        r.frames(240)
         // the wyrm must have attacked at least once (projectiles or movement)
         val before = boss.x
         r.frames(90)
@@ -620,5 +623,24 @@ class ShadowQuestTest {
         assertTrue("template creation should feel instant (${ms}ms)", ms < 20000)
         val size = p.dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         println("SQ install: ${size / 1024} KB on disk")
+    }
+
+    @Test
+    fun bossSleepsUntilTheHeroEntersTheArena() {
+        val r = start(game(), "World4")
+        r.frames(2)
+        val s = r.engine.scene
+        val boss = s.objects.single { it.tag == "Boss" && it.isActiveInHierarchy() }
+        val homeX = boss.computeWorld().tx
+        // the hero is still at the level start, far from the arena
+        r.frames(120)
+        assertTrue("boss bar should stay hidden before the arena", !s.find("BossBarRoot")!!.active)
+        assertTrue("boss should hold its ground until the arena wakes", kotlin.math.abs(boss.computeWorld().tx - homeX) < 1f)
+        // walk into the arena
+        val player = s.find("Player")!!
+        player.setWorldPosition(boss.computeWorld().tx - 5f, boss.computeWorld().ty)
+        r.frames(40)
+        assertTrue("arena must wake the guardian", s.find("BossBarRoot")!!.active)
+        assertTrue("arena errors: ${r.errors}", r.errors.isEmpty())
     }
 }

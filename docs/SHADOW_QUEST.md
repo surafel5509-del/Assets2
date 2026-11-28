@@ -54,7 +54,7 @@ anchored in canvas fractions, so the HUD is resolution independent.
 | `Quest.js` | kingdom data, `save.txt` persistence, audio settings, FX helpers |
 | `Player.js` | movement, coyote time, jump + double jump, dash, soul burst, sword combos, damage, death/respawn, HUD push |
 | `Enemy.js` | one data-driven script, five behaviours (slime, bat, walker, charger, wraith) with off-screen culling |
-| `Boss.js` | three health phases, per-boss attack tables, telegraphs, summons, death sequence |
+| `Boss.js` | arena wake-up on hero approach, three health phases, per-boss attack tables, telegraphs, summons, death sequence |
 | `LevelBuilder.js` | five hand-authored ASCII maps → merged colliders, tilemap, pickups, props, enemies, boss |
 | `Camera.js` | smooth follow, look-ahead, boss zoom, parallax/fog/vignette, ambient motes |
 | `Weather.js` | camera-space rain / snow / sand / drips / ash |
@@ -84,7 +84,7 @@ works in the APK and in headless tests. **Run that generator after editing any
 
 `app/src/test/java/com/sengine/ShadowQuestTest.kt` drives the real engine
 headlessly (no Android classes): assets, menus, level select, settings, all five
-worlds, jumping, combat, boss phases, death/respawn, save persistence, 15-second
+worlds, jumping, combat, arena wake-up and boss phases, death/respawn, save persistence, 15-second
 soaks of every world with a live boss, a full menu→world→next-world session, and
 a frame-budget check. Run it with:
 

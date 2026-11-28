@@ -28,6 +28,9 @@ var spikeList = [];
 var introDone = false;
 var enraged = false;
 var bob = 0;
+// how close the hero must be for the arena to wake up
+var ARENA = 15;
+var world = 1;
 
 var ATTACKS = {
     treant:  ["rootSlam", "leafStorm", "summonSlime"],
@@ -40,18 +43,18 @@ var ATTACKS = {
 function start() {
     kind = (typeof self.kind !== "undefined" && self.kind) ? self.kind : "treant";
     if (typeof self.hp !== "undefined" && self.hp > 0) hp = self.hp;
+    if (typeof self.world !== "undefined" && self.world > 0) world = self.world;
     maxHp = hp;
     homeX = self.worldX;
     homeY = self.worldY;
     hero = scene.find("Player");
     state = "intro";
     stateTimer = 2.0;
-    var bar = scene.find("BossBar");
-    if (bar) bar.send("show", { name: bossName(), hp: hp, max: maxHp });
-    audio.playMusic("boss_" + ["forest","cave","desert","frozen","castle"][Math.max(0, Math.min(4, (typeof world !== "undefined" ? world : 1) - 1))] + ".wav");
-    audio.play("sfx_boss_roar.wav");
-    scene.shake(1.4);
+    // the bar stays hidden until the hero enters the arena (see update)
+    self.setActive(true);
 }
+
+var WORLD_KEY = ["forest", "cave", "desert", "frozen", "castle"];
 
 function bossName() {
     return { treant: "ELDER TREANT", golem: "GLOOM GOLEM", wyrm: "DUNE WYRM", sentinel: "FROST SENTINEL", king: "THE SHADOW KING" }[kind] || "GUARDIAN";
@@ -62,6 +65,27 @@ function targetY() { return hero ? hero.worldY : homeY; }
 
 function update(dt) {
     if (dead) return;
+    // Don't start the fight until the hero steps into the arena: the guardian
+    // waits, unbothered, so exploration before the arena stays peaceful.
+    if (!introDone) { homeX = self.worldX; homeY = self.worldY; }   // stay anchored where the arena placed us
+    if (!introDone && hero && Math.abs(hero.worldX - homeX) > ARENA) {
+        self.vx = 0;
+        self.flipX = targetX() < self.worldX;
+        var idle = { sentinel: true, king: true }[kind];
+        if (idle) self.y = homeY + Math.sin(time.time * 1.6) * 0.25;
+        return;
+    }
+    if (!introDone) {
+        // arena wake-up: roar, music, shake, then the fight begins
+        introDone = true;
+        state = "idle";
+        nextAttack = 1.2;
+        var bar0 = scene.find("BossBar");
+        if (bar0) bar0.send("show", { name: bossName(), hp: hp, max: maxHp });
+        audio.playMusic("boss_" + WORLD_KEY[Math.max(0, Math.min(4, world - 1))] + ".wav");
+        audio.play("sfx_boss_roar.wav");
+        scene.shake(1.4);
+    }
     bob += dt;
     flash = Math.max(0, flash - dt * 4);
     self.setShaderParam(flash * 0.8);
