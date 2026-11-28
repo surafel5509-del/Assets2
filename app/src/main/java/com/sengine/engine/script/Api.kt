@@ -30,6 +30,23 @@ class SObject(private val go: GameObject, private val engine: Engine, private va
     fun setTag(v: String) { go.tag = v }
     fun getActive(): Boolean = go.active
     fun setActive(v: Boolean) { go.active = v }
+    // ---- script params: lets scripts read/write their inspector parameters
+    // (kind=slime, hp=3, world=2 …) through `self.kind`, `self.hp`, ...
+    fun getKind(): String = sys.getScriptParam(go, "kind")?.let { Context.toString(it) } ?: ""
+    fun setKind(v: Any?) = sys.setScriptParam(go, "kind", v)
+    fun getHp(): Double = sys.getScriptParam(go, "hp")?.let { (it as? Number)?.toDouble() ?: 0.0 } ?: 0.0
+    fun setHp(v: Double) = sys.setScriptParam(go, "hp", v)
+    fun getValue(): Double = sys.getScriptParam(go, "value")?.let { (it as? Number)?.toDouble() ?: 0.0 } ?: 0.0
+    fun setValue(v: Double) = sys.setScriptParam(go, "value", v)
+    fun getWorld(): Double = sys.getScriptParam(go, "world")?.let { (it as? Number)?.toDouble() ?: 0.0 } ?: 0.0
+    fun setWorld(v: Double) = sys.setScriptParam(go, "world", v)
+    fun getAbility(): String = sys.getScriptParam(go, "ability")?.let { Context.toString(it) } ?: ""
+    fun setAbility(v: Any?) = sys.setScriptParam(go, "ability", v)
+    fun getScreen(): String = sys.getScriptParam(go, "screen")?.let { Context.toString(it) } ?: ""
+    fun setScreen(v: Any?) = sys.setScriptParam(go, "screen", v)
+    fun getIndex(): Double = sys.getScriptParam(go, "index")?.let { (it as? Number)?.toDouble() ?: 0.0 } ?: 0.0
+    fun setIndex(v: Double) = sys.setScriptParam(go, "index", v)
+
     fun getOrder(): Double = go.order.toDouble()
     fun setOrder(v: Double) { go.order = v.toInt() }
 
@@ -210,6 +227,12 @@ class SObject(private val go: GameObject, private val engine: Engine, private va
     fun setUiProgress(v: Double) = setUIProgress(v)
     fun getUiText(): String = getUIText()
     fun setUiText(v: Any?) = setUIText(v)
+    /** Updates a Canvas UI button's label (used by menus to reflect state). */
+    fun setLabel(v: Any?) {
+        val text = Context.toString(v)
+        go.getAny<com.sengine.engine.core.UIButton>()?.label = text
+    }
+    fun getLabel(): String = go.getAny<com.sengine.engine.core.UIButton>()?.label ?: ""
     fun isUIClicked(): Boolean = go.getAny<com.sengine.engine.core.UIButton>()?.clicked ?: false
     fun setUIImage(name: String) { go.getAny<com.sengine.engine.core.UIImage>()?.texture = name }
     fun setUIVisible(v: Boolean) {
@@ -228,11 +251,37 @@ class SObject(private val go: GameObject, private val engine: Engine, private va
             it.height = h.toFloat().coerceIn(0f, 4f)
         }
     }
+    /**
+     * Reconfigures this object's Tilemap in one call:
+     * self.configure({tileset:"t.png", columns:4, rows:4, tileSize:1, map:"0,1;2,3", collide:false, palette:"#FF000000"})
+     */
+    fun configure(o: org.mozilla.javascript.Scriptable?) {
+        val tm = go.getAny<com.sengine.engine.core.Tilemap>() ?: return
+        if (o == null) return
+        fun str(k: String): String? {
+            val v = org.mozilla.javascript.ScriptableObject.getProperty(o, k)
+            return if (v == null || v == org.mozilla.javascript.Scriptable.NOT_FOUND) null else Context.toString(v)
+        }
+        str("tileset")?.let { tm.tileset = it }
+        str("map")?.let { tm.map = it }
+        str("palette")?.let { tm.palette = it }
+        str("columns")?.toIntOrNull()?.let { tm.columns = it.coerceIn(1, 256) }
+        str("rows")?.toIntOrNull()?.let { tm.rows = it.coerceIn(1, 256) }
+        str("tileSize")?.toFloatOrNull()?.let { tm.tileSize = it.coerceAtLeast(0.01f) }
+        str("collide")?.let { tm.collide = it == "true" }
+    }
     fun getTile(col: Int, row: Int): Double = go.getAny<com.sengine.engine.core.Tilemap>()?.getTile(col, row)?.toDouble() ?: -1.0
     fun setTile(col: Int, row: Int, id: Int): Boolean = go.getAny<com.sengine.engine.core.Tilemap>()?.setTile(col, row, id) ?: false
     fun tileAtWorld(x: Double, y: Double): Double =
         go.getAny<com.sengine.engine.core.Tilemap>()?.tileAtWorld(x.toFloat(), y.toFloat())?.toDouble() ?: -1.0
     /** Replaces the Collider2D with a convex polygon described by "x,y; x,y; ...". */
+    /** Enables / disables this object's 2D and 3D colliders. */
+    fun setColliderEnabled(v: Boolean) {
+        go.getAny<Collider2D>()?.enabled = v
+        go.getAny<com.sengine.engine.core.Collider3D>()?.enabled = v
+    }
+    /** Narrow alias so scripts can call self.collider(false). */
+    fun collider(v: Boolean) = setColliderEnabled(v)
     fun setColliderVertices(vertices: String) {
         go.getAny<Collider2D>()?.let {
             it.shape = 2
@@ -267,24 +316,27 @@ class SObject(private val go: GameObject, private val engine: Engine, private va
         try { cam.skyTop = Component.parseColor(Context.toString(top)) } catch (_: Exception) {}
         try { cam.skyHorizon = Component.parseColor(Context.toString(horizon)) } catch (_: Exception) {}
     }
-    fun getVisible(): Boolean = go.getAny<SpriteRenderer>()?.enabled
-        ?: go.getAny<com.sengine.engine.core.UIImage>()?.enabled
-        ?: go.getAny<com.sengine.engine.core.UIButton>()?.enabled
-        ?: go.getAny<com.sengine.engine.core.UIText>()?.enabled ?: false
-    fun setVisible(v: Boolean) {
-        go.getAny<SpriteRenderer>()?.enabled = v
-        go.getAny<TextRenderer>()?.enabled = v
-        go.getAny<com.sengine.engine.core.UIImage>()?.enabled = v
-        go.getAny<com.sengine.engine.core.UIText>()?.enabled = v
-        go.getAny<com.sengine.engine.core.UIButton>()?.enabled = v
-        go.getAny<com.sengine.engine.core.UIProgressBar>()?.enabled = v
-    }
     fun setTexture(name: String) {
         go.getAny<SpriteRenderer>()?.texture = name
         go.getAny<com.sengine.engine.core.UIImage>()?.texture = name
     }
     fun getFlipX(): Boolean = go.getAny<SpriteRenderer>()?.flipX ?: false
     fun setFlipX(v: Boolean) { go.getAny<SpriteRenderer>()?.flipX = v }
+
+    // ---------------------------------------------------------- authoring helpers
+    /** Absolute scale helper: self.scaleSet(w, h). */
+    fun scaleSet(w: Double, h: Double) { go.scaleX = w.toFloat(); go.scaleY = h.toFloat() }
+    /** Assigns the sprite texture and/or UI image texture. */
+    fun getTextureSet(): String = go.getAny<SpriteRenderer>()?.texture ?: go.getAny<com.sengine.engine.core.UIImage>()?.texture ?: ""
+    fun setTextureSet(v: String) { setTexture(v) }
+    /** True when the object's sprite renderer is enabled. */
+    fun getVisible(): Boolean = (go.getAny<SpriteRenderer>()?.enabled ?: true) &&
+        (go.getAny<TextRenderer>()?.enabled ?: true) && (go.getAny<com.sengine.engine.core.UIImage>()?.enabled ?: true)
+    fun setVisible(v: Boolean) {
+        go.getAny<SpriteRenderer>()?.enabled = v
+        go.getAny<com.sengine.engine.core.UIImage>()?.enabled = v
+        if (go.getAny<SpriteRenderer>() == null && go.getAny<com.sengine.engine.core.UIImage>() == null) go.active = v
+    }
 
     // particles
     fun burst(n: Double) { go.getAny<ParticleEmitter>()?.let { it.pendingBurst += n.toInt() } }
@@ -486,6 +538,14 @@ class SInput(private val engine: Engine) {
     @JvmField var b = false
     @JvmField var aDown = false
     @JvmField var bDown = false
+    /** Dash button (C): state and press edge. */
+    @JvmField var c = false
+    @JvmField var cDown = false
+    /** Special / power button (D): state and press edge. */
+    @JvmField var d = false
+    @JvmField var dDown = false
+    /** True on the frame the pause key / menu button is pressed. */
+    @JvmField var pauseDown = false
     /** True while the given key code (android.view.KeyEvent.KEYCODE_*) is held. */
     fun key(code: Double): Boolean = engine.input.keys.contains(code.toInt())
     /** True while W (or D-pad up) is held — convenience for movement. */
@@ -502,6 +562,8 @@ class SInput(private val engine: Engine) {
         val i = engine.input
         axisX = i.axisX.toDouble(); axisY = i.axisY.toDouble()
         a = i.a; b = i.b; aDown = i.aDown; bDown = i.bDown
+        c = i.c; d = i.d; cDown = i.cDown; dDown = i.dDown
+        pauseDown = i.pauseDown
         up = i.axisY > 0.5f; down = i.axisY < -0.5f
         left = i.axisX < -0.5f; right = i.axisX > 0.5f
         touching = i.touching; tapped = i.tapped

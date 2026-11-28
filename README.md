@@ -193,3 +193,59 @@ Projects are stored in app-private storage as plain JSON scenes plus an `assets/
 ## License
 
 MIT
+
+---
+
+## 🗡 SHADOW QUEST: THE LOST KINGDOM
+
+A complete, playable action-adventure platformer ships with the engine as the
+**Shadow Quest** template (New Project → Shadow Quest). Unlike the demo
+templates it is a full game: five worlds, five bosses, menus, saves and audio —
+all authored with the engine's own tilemaps, physics, Canvas UI and JavaScript
+API, with every sprite and sound generated procedurally at project creation.
+
+### Play
+
+| Action | Keyboard | Touch |
+|---|---|---|
+| Move | `A` / `D` / arrows | virtual stick (left) |
+| Jump / double jump | `Space` / `W` | **A** |
+| Sword attack | `J` / `Z` | **B** |
+| Dash (Shadow Step) | `K` / `Shift` | **C** |
+| Soul Burst | `L` / `C` | **D** |
+| Pause | `Esc` / `P` | ⏸ button / HUD |
+
+### Content
+
+- **Five kingdoms** — Enchanted Forest, Dark Underground Cave, Forgotten Desert,
+  Frozen Mountains, Shadow King's Castle. Each has a hand-authored ASCII level
+  (18 rows × 236 columns) expanded at load time into merged collision runs,
+  decorative tilemaps, pickups, checkpoints, breakables, torches and enemies.
+- **Five bosses** — Elder Treant, Gloom Golem, Dune Wyrm, Frost Sentinel and the
+  Shadow King, each with three health phases, telegraphed attack sets, summons
+  and a full health bar with phase labels.
+- **Progression** — coins, gems, hearts, energy, treasure chests, four unlockable
+  abilities (Spirit Wings, Shadow Step, Soul Burst, Runeblade), checkpoints saved
+  to `save.txt`, lives and a per-world difficulty curve.
+- **UI** — animated title screen with drifting motes and an idle hero, Continue /
+  Levels / Settings / Credits / Quit, level select with sealed kingdoms, in-game
+  HUD (health pips, soul meter, ability icons, currency, boss bar, telegraphs,
+  banners), pause, game over and world-clear / victory screens.
+- **Presentation** — parallax skies per world, fog, vignette, weather (fireflies,
+  embers, sand, snow, wisps, rain, ash), particle FX, screen shake, hit flashes,
+  camera follow with look-ahead and boss zoom.
+- **Audio** — per-world and boss music plus 19 SFX, synthesized at build time.
+
+### Source layout
+
+| Path | Purpose |
+|---|---|
+| `project/ShadowQuestAssets.kt` | procedural pixel art, tilesets, skies, UI kit, shaders, WAV music/SFX |
+| `project/ShadowQuestScenes.kt` | menu, settings, level select, credits, HUD and world scene authoring |
+| `project/quest/*.js` | game runtime (player, enemies, bosses, level builder, camera, weather, HUD, menus) |
+| `project/ShadowQuestScripts.kt` | installs the scripts into a project (`ShadowQuestScriptData.kt` is generated) |
+| `tools/gen_quest_scripts.py` | regenerates the embedded scripts after editing any `.js` |
+| `test/ShadowQuestTest.kt` | headless playthrough suite (menus, worlds, combat, boss, save, perf) |
+
+Run `python3 tools/gen_quest_scripts.py` after editing `quest/*.js`, then build.
+

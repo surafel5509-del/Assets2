@@ -34,6 +34,7 @@ fun main(args: Array<String>) {
                     skipped++
                 } else {
                     println("FAIL $label: $c")
+                    if (System.getenv("SENGINE_TRACE") != null) c.printStackTrace()
                     failures.add(label)
                     failed++
                 }

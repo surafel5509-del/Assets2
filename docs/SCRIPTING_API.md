@@ -67,15 +67,21 @@ PHASE 3 MODEL ANIMATION / SELF
 
 CANVAS UI / SELF
   uiText  setUIText(value)  uiProgress  setUIProgress(v)
-  isUIClicked()  setUIImage(name)  setUIVisible(enabled)
+  label  setLabel(text)  isUIClicked()  setUIImage(name)  setUIVisible(enabled)
   setUIRect(x,y,w,h)
   UIButton taps also call onUIButtonClick(label) and onClick(label)
+
+SCRIPT PARAMS / SELF
+  Params declared on a Script component, e.g. `kind=slime, hp=3`, are readable
+  through their own names on self: self.kind, self.hp, self.value, self.world,
+  self.index, self.screen, self.ability — no extra declarations needed.
 
 TILEMAP / SELF
   setTile(col,row,id)  getTile(col,row)  tileAtWorld(x,y)
 
 INPUT
-  axisX axisY [-1..1]  a b aDown bDown
+  axisX axisY [-1..1]  a b c d aDown bDown cDown dDown
+  pauseDown                           [pause key / menu button edge]
   up down left right
   touching tapped touchX touchY        [world-space touch]
   key(code)                            [Android KeyEvent code held]

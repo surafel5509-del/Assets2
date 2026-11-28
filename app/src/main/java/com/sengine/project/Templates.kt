@@ -33,7 +33,36 @@ object Templates {
     class Template(val name: String, val description: String, val build: (Project) -> Unit)
 
     // Existing template positions are stable: ProjectsActivity uses indices 1 and 2.
-    val all: List<Template> by lazy { listOf(empty, platformer, shooter, physics, demo3d, animated, blueprintDemo, flappyBird, chase, openWorld, bigEdition) }
+    val all: List<Template> by lazy {
+        listOf(empty, platformer, shooter, physics, demo3d, animated, blueprintDemo, flappyBird, chase, openWorld, bigEdition,
+            shadowQuest)
+    }
+
+    // ---------------------------------------------------------------- shadow quest
+    /**
+     * The full SHADOW QUEST game: five worlds, five bosses, animated menu,
+     * pause/settings/levels screens, saved progress and synthesized audio.
+     * Assets and scripts are generated/installed on project creation.
+     */
+    private val shadowQuest = Template(
+        "Shadow Quest",
+        "Full action-adventure platformer: 5 worlds, 5 bosses, menus, saves, audio.",
+    ) { p ->
+        val assets = try { ShadowQuestAssets.installAll(p) } catch (_: Throwable) { emptyList() }
+        val scripts = ShadowQuestScripts.install(p)
+        ShadowQuestScenes.buildMenu(p)
+        for (world in 1..5) ShadowQuestScenes.buildWorld(p, world)
+        p.writeAsset("README.txt",
+            "SHADOW QUEST: THE LOST KINGDOM\n\n" +
+                "Controls\n  A / SPACE / touch A  jump + double jump\n" +
+                "  J / touch B           sword attack\n" +
+                "  K / touch C           dash (once the Shadow Step is found)\n" +
+                "  L / touch D           soul burst (once unlocked)\n" +
+                "  ESC                   pause\n\n" +
+                "Progress is written to save.txt. Worlds unlock as you clear them.\n" +
+                "Installed ${assets.size} art/audio assets and ${scripts.size} scripts.\n")
+        p.startScene = "Menu"
+    }
 
     const val NEW_SHADER = """// S Engine effect shader (GLSL ES)
 // Available: uTime, uParam, uTex, uUseTex, uColor, uResolution
