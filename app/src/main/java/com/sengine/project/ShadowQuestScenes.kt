@@ -150,17 +150,17 @@ object ShadowQuestScenes {
         cam.add(Camera2D().also { it.size = 9f; it.background = INK; it.follow = "" })
 
         // ---- animated background
-        obj(s, "SkyLayer", 0f, 0f).also { it.order = -100; it.scaleX = 26f; it.scaleY = 15f }
+        obj(s, "SkyLayer", 0f, 0f).also { it.order = -100; it.scaleX = 30f; it.scaleY = 30f }
             .add(SpriteRenderer().also { it.texture = "bg_castle_sky.png"; it.color = 0xFFFFFFFF.toInt() })
         val layers = listOf("bg_castle_0.png", "bg_castle_1.png", "bg_castle_2.png")
         layers.forEachIndexed { i, tex ->
-            obj(s, "MenuLayer$i", 0f, (i - 1) * 0.8f).also {
-                it.order = -90 + i; it.scaleX = 24f + i * 5; it.scaleY = 13f + i * 2
+            obj(s, "MenuLayer$i", 0f, -1.2f + i * 0.7f).also {
+                it.order = -90 + i; it.scaleX = 30f + i * 8; it.scaleY = 13f + i * 3
             }.add(SpriteRenderer().also { it.texture = tex; it.color = 0xFFFFFFFF.toInt() })
         }
-        obj(s, "FogLayer", 0f, -2f, ).also { it.order = -40; it.scaleX = 28f; it.scaleY = 14f }
+        obj(s, "FogLayer", 0f, -2f).also { it.order = -40; it.scaleX = 30f; it.scaleY = 15f }
             .add(SpriteRenderer().also { it.texture = "fog_castle.png"; it.color = 0x55FFFFFF })
-        obj(s, "Vignette", 0f, 0f).also { it.order = 900; it.scaleX = 26f; it.scaleY = 15f }
+        obj(s, "Vignette", 0f, 0f).also { it.order = 900; it.scaleX = 32f; it.scaleY = 19f }
             .add(SpriteRenderer().also { it.texture = "vignette.png" })
 
         // drifting motes
@@ -296,14 +296,14 @@ object ShadowQuestScenes {
         cam.script("Camera.js", "world=$world")
 
         // ---- background (camera-space parallax handled by Camera.js)
-        obj(s, "SkyLayer", 8f, 4f).also { it.order = -1000; it.scaleX = 26f; it.scaleY = 15f }
+        obj(s, "SkyLayer", 8f, 4f).also { it.order = -1000; it.scaleX = 30f; it.scaleY = 30f }
             .add(SpriteRenderer().also { it.texture = "bg_${key}_sky.png" })
         for (i in 0 until 3) {
             obj(s, "Parallax$i", 8f, 3f).also {
-                it.order = -900 + i * 10; it.scaleX = 24f + i * 6; it.scaleY = 13f + i * 3
+                it.order = -900 + i * 10; it.scaleX = 30f + i * 8; it.scaleY = 13f + i * 3
             }.add(SpriteRenderer().also { it.texture = "bg_${key}_$i.png" })
         }
-        obj(s, "FogLayer", 8f, 1f).also { it.order = -800; it.scaleX = 28f; it.scaleY = 14f }
+        obj(s, "FogLayer", 8f, 1f).also { it.order = -800; it.scaleX = 30f; it.scaleY = 15f }
             .add(SpriteRenderer().also { it.texture = "fog_$key.png"; it.color = 0x66FFFFFF })
 
         // ---- decorative tilemap (filled by LevelBuilder.js)
@@ -315,7 +315,7 @@ object ShadowQuestScenes {
             })
 
         // ---- vignette + damage framing
-        obj(s, "Vignette", 8f, 4f).also { it.order = 850; it.scaleX = 26f; it.scaleY = 15f }
+        obj(s, "Vignette", 8f, 4f).also { it.order = 850; it.scaleX = 32f; it.scaleY = 19f }
             .add(SpriteRenderer().also { it.texture = "vignette.png"; it.color = 0xCCFFFFFF.toInt() })
 
         // ---- weather director (drives the camera-space particles)
@@ -668,8 +668,9 @@ object ShadowQuestScenes {
         uiText(s, banner, "BannerSub", 0.5f, 0.60f, 0.6f, 0.04f, "", 0.022f, DIM.toLong(), order = 265)
 
 
-        // touch-accessible pause control (top-inline, clear of the action buttons)
-        uiButton(s, canvas, "BtnPause", 0.955f, 0.795f, 0.05f, 0.055f, "II", "PauseButton.js", 0xCC14202E, 220)
+        // touch-accessible pause control (top strip, clear of the action buttons)
+        // kept in the top strip: the touch action buttons own the bottom corners
+        uiButton(s, canvas, "BtnPause", 0.62f, 0.958f, 0.05f, 0.045f, "PAUSE", "PauseButton.js", 0xCC14202E, 220)
 
         // ---- pause menu
         val dim = obj(s, "PauseDim", 0f, 0f, parent = canvas)

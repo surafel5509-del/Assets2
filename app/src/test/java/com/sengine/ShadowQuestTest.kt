@@ -579,4 +579,21 @@ class ShadowQuestTest {
         println("SQ template: scenes=${p.listScenes().size} assets=${p.listAssets().size}")
         assertTrue("template should install the full asset set", p.listAssets().size > 150)
     }
+
+    @Test
+    fun previewDump() {
+        val p = game()
+        val out = java.io.File("/home/user/Assets2/.preview")
+        out.mkdirs()
+        for (n in listOf("hero_idle.png","hero_run.png","boss_treant.png","boss_king.png","slime.png","coin.png",
+                         "tiles_forest.png","tiles_castle.png","bg_forest_sky.png","bg_forest_0.png","bg_forest_1.png",
+                         "bg_forest_2.png","ui_panel.png","logo.png","gem.png","particle_spark.png","spark.png",
+                         "prop_torch.png","prop_crystal.png","snow.png","raindrop.png","dust.png")) {
+            val f = java.io.File(p.dir, "assets/" + n)
+            if (f.isFile) f.copyTo(java.io.File(out, n), true) else println("missing $n")
+        }
+        val s = p.loadScene("Menu")
+        java.io.File(out, "menu.txt").writeText(s.objects.joinToString("\n") { "${it.name} order=${it.order} active=${it.active}" })
+        println("SQ preview into " + out.path)
+    }
 }

@@ -1363,23 +1363,63 @@ vec4 effect(vec4 color, vec2 uv) {
     }
 
     /** Painterly logo built from pixel blocks (rendered as a sprite). */
+    /** Hand-drawn 5x7 pixel wordmark for the title screen. */
+    private val LOGO_FONT: Map<Char, String> = mapOf(
+        'S' to "01111/10000/10000/01110/00001/00001/11110",
+        'H' to "10001/10001/10001/11111/10001/10001/10001",
+        'A' to "01110/10001/10001/11111/10001/10001/10001",
+        'D' to "11110/10001/10001/10001/10001/10001/11110",
+        'O' to "01110/10001/10001/10001/10001/10001/01110",
+        'W' to "10001/10001/10001/10101/10101/11011/10001",
+        'Q' to "01110/10001/10001/10001/10101/10011/01111",
+        'U' to "10001/10001/10001/10001/10001/10001/01110",
+        'E' to "11111/10000/10000/11110/10000/10000/11111",
+        'T' to "11111/00100/00100/00100/00100/00100/00100",
+    )
+
     private fun logoArt(): Canvas {
-        val c = Canvas(320, 96)
-        // glow backdrop
-        for (y in 0 until 96) for (x in 0 until 320) {
-            val d = sqrt(((x - 160) / 160f).pow(2) + ((y - 48) / 48f).pow(2))
-            if (d < 1f) c.blend(x, y, 0xFF3A1E5E.toInt(), (1 - d) * 0.7f)
+        val scale = 6
+        val text = "SHADOW QUEST"
+        val cell = 5 * scale + scale      // glyph + spacing
+        val wOut = text.length * cell + 24
+        val hOut = 7 * scale + 34
+        val c = Canvas(wOut, hOut)
+        // soft nebula glow behind the wordmark
+        for (y in 0 until hOut) for (x in 0 until wOut) {
+            val dx = (x - wOut / 2f) / (wOut / 2f)
+            val dy = (y - hOut / 2f) / (hOut / 2f)
+            val d = sqrt(dx * dx + dy * dy)
+            if (d < 1f) c.blend(x, y, if (d < 0.55f) 0xFF3A1E5E.toInt() else 0xFF141B33.toInt(), (1f - d) * 0.55f)
         }
-        // pixel word-mark guessed by drawing thin bars (readable as a stylised banner)
-        for (i in 0 until 64) {
-            val x = 16 + i * 4
-            val h = if (i % 3 == 0) 34 else 22
-            c.rect(x, 48 - h / 2, 3, h, mix(0xFF6FE3C4.toInt(), 0xFFFFD86F.toInt(), i / 63f))
+        // shadow pass, then outline, then gradient body — reads at HUD size too
+        for (pass in 0 until 3) {
+            var px = 12
+            for (ch in text) {
+                if (ch == ' ') { px += cell; continue }
+                val rows = (LOGO_FONT[ch] ?: "").split('/')
+                for (r in rows.indices) {
+                    for (gx in rows[r].indices) {
+                        if (rows[r][gx] != '1') continue
+                        val x0 = px + gx * scale
+                        val y0 = 14 + r * scale
+                        when (pass) {
+                            0 -> c.rect(x0 + 3, y0 + 5, scale, scale, 0x66000000)
+                            1 -> c.rect(x0 - 2, y0 - 2, scale + 4, scale + 4, 0xFF0A0F1A.toInt())
+                            else -> {
+                                val t = (r * scale + gx) / (7f * scale + 5f)
+                                c.rect(x0, y0, scale, scale, mix(0xFFFFE6B0.toInt(), 0xFF6FE3C4.toInt(), t))
+                            }
+                        }
+                    }
+                }
+                px += cell
+            }
         }
-        val r = Random(3)
-        repeat(90) {
-            val x = r.nextInt(320); val y = r.nextInt(96)
-            c.set(x, y, (r.nextInt(160) + 95 shl 24) or 0xFFFFFF)
+        // sparkle dust
+        val rnd = Random(7)
+        repeat(70) {
+            val x = rnd.nextInt(wOut); val y = rnd.nextInt(hOut)
+            if (c.get(x, y) == 0) c.set(x, y, ((rnd.nextInt(120) + 90) shl 24) or 0xFFFFFF)
         }
         return c
     }

@@ -10,3 +10,6 @@ build/
 *.apk
 *.aab
 *.keystore
+
+# generated art previews / local dumps
+.preview/

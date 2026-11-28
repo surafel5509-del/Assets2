@@ -58,20 +58,23 @@ function update(dt) {
 
     // parallax
     var cx = self.worldX, cy = self.worldY;
-    if (sky) { sky.setPosition(cx, cy); sky.scaleSet(26, 15); }
-    var pf = [0.15, 0.32, 0.55];
+    if (sky) { sky.setPosition(cx, cy); sky.scaleSet(30, 30); }
+    // far layers stay glued to the camera (they are backdrops, not world pieces);
+    // near layers drift a little so the depth reads while you run
+    var pf = [0.0, 0.015, 0.035];
+    var py = [0.0, 0.01, 0.025];
     for (var i = 0; i < layers.length; i++) {
         var l = layers[i];
         if (!l) continue;
-        l.setPosition(cx * pf[i], cy * 0.35 + (i - 1) * 0.8);
-        l.scaleSet(24 + i * 6, 13 + i * 3);
+        l.setPosition(cx + (cx * pf[i]), cy * py[i] - 1.2 + i * 0.7);
+        l.scaleSet(30 + i * 8, 13 + i * 3);
     }
     if (fog) {
         fog.setPosition(cx, cy - 2);
-        fog.scaleSet(28, 14);
+        fog.scaleSet(30, 15);
         fog.setColor(alpha("#FFFFFF", 0.18 + 0.1 * Math.sin(time.time * 0.5)));
     }
-    if (vignette) { vignette.setPosition(cx, cy); vignette.scaleSet(26, 15); }
+    if (vignette) { vignette.setPosition(cx, cy); vignette.scaleSet(32, 19); }
 
     // weather drifts around the camera
     for (var n = 0; n < weather.length; n++) {

@@ -78,6 +78,14 @@ function refreshHud() {
 // ---------------------------------------------------------------- per frame
 function update(dt) {
     if (input.pauseDown) togglePause();
+    // the on-screen pause control is pointless while an overlay is up
+    var pauseBtn = scene.find("BtnPause");
+    if (pauseBtn) {
+        var blocked = pauseOpen;
+        var go2 = scene.find("GameOverRoot"); if (go2 && go2.active) blocked = true;
+        var go3 = scene.find("LevelClearRoot"); if (go3 && go3.active) blocked = true;
+        if (pauseBtn.active == blocked) pauseBtn.setActive(!blocked);
+    }
     shownHp = damp(shownHp, hp, 9, dt);
     shownEnergy = damp(shownEnergy, energy, 12, dt);
     hpFlash = Math.max(0, hpFlash - dt * 2.4);
