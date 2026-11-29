@@ -118,6 +118,7 @@ class ScriptSystem(val engine: Engine) : PhysicsWorld.Listener {
         global = null
         ownerThread = null
         instances.clear()
+        paramScopes.clear()
         wrappers.clear()
         compiled.clear()
         moduleCache.clear()
@@ -142,8 +143,40 @@ class ScriptSystem(val engine: Engine) : PhysicsWorld.Listener {
         return c.newArray(g, items.toTypedArray())
     }
 
+    /**
+     * Runs [fn] under a *fresh* safety budget. Applies the whole pending batch
+     * (LevelBuilder spawns a level: ~100 objects, each with scripts) before the
+     * instruction budget can trip a legitimate burst of work.
+     */
+    private fun <T> separateBudget(fn: () -> T): T {
+        factory.beginBudget()
+        budgetDepth++
+        try {
+            return fn()
+        } finally {
+            budgetDepth--
+            // Returning to an outer section: give it a fresh allowance instead of
+            // inheriting an exhausted one (the budget is a runaway-loop guard,
+            // not a gameplay throttle).
+            if (budgetDepth == 0) factory.endBudget() else factory.beginBudget()
+        }
+    }
+
+    /** Attaches scripts to [go] and every child, each batch on its own budget. */
+    fun attachTree(go: GameObject) {
+        val batch = ArrayList<GameObject>()
+        fun walk(g: GameObject) {
+            batch.add(g)
+            for (child in engine.scene.childrenOf(g)) walk(child)
+        }
+        walk(go)
+        for (g in batch) separateBudget { attachOne(g) }
+    }
+
     /** Create script instances for a (newly spawned) object and its children. */
-    fun attach(go: GameObject): Unit = withBudget {
+    fun attach(go: GameObject) = attachTree(go)
+
+    private fun attachOne(go: GameObject): Unit = withBudget {
         val c = cx ?: return@withBudget
         val g = global ?: return@withBudget
         for (comp in go.components) {
@@ -159,6 +192,7 @@ class ScriptSystem(val engine: Engine) : PhysicsWorld.Listener {
             ScriptableObject.putProperty(scope, "gameObject", self)
             applyParams(scope, comp.params)
             val inst = Instance(go, comp, scope)
+            paramScopes.getOrPut(go.id) { ArrayList() }.add(scope)
             try {
                 script.exec(c, scope)
                 // Inspector params override top-level defaults like `var speed = 5;`
@@ -172,7 +206,23 @@ class ScriptSystem(val engine: Engine) : PhysicsWorld.Listener {
                 engine.log(2, "${comp.script}: ${e.message}")
             }
         }
-        for (child in engine.scene.childrenOf(go)) attach(child)
+    }
+
+    /** Scopes created per object, so API wrappers can expose inspector params. */
+    private val paramScopes = HashMap<Long, MutableList<Scriptable>>()
+
+    fun getScriptParam(go: GameObject, key: String): Any? {
+        val list = paramScopes[go.id] ?: return null
+        for (i in list.indices.reversed()) {
+            val v = ScriptableObject.getProperty(list[i], key)
+            if (v !== Scriptable.NOT_FOUND && v !== null) return v
+        }
+        return null
+    }
+
+    fun setScriptParam(go: GameObject, key: String, value: Any?) {
+        val list = paramScopes[go.id] ?: return
+        for (scope in list) ScriptableObject.putProperty(scope, key, Context.javaToJS(value, scope))
     }
 
     private fun applyParams(scope: Scriptable, params: String) {
@@ -191,6 +241,10 @@ class ScriptSystem(val engine: Engine) : PhysicsWorld.Listener {
         }
     }
 
+    /**
+     * Compiling a script/blueprint: a one-off burst that must not eat the frame
+     * budget of the gameplay scripts running right after it.
+     */
     /** Loads and compiles a script/blueprint asset by file name (null when missing or broken). */
     private fun compileScript(name: String): Script? {
         val c = cx ?: return null
@@ -203,11 +257,13 @@ class ScriptSystem(val engine: Engine) : PhysicsWorld.Listener {
             engine.log(2, "Script not found: $name")
             return null
         }
-        return try {
-            c.compileString(src, name, 1, null).also { compiled[name] = it }
-        } catch (e: RhinoException) {
-            engine.log(2, "$name:${e.lineNumber()} ${e.details()}")
-            null
+        return separateBudget {
+            try {
+                c.compileString(src, name, 1, null).also { compiled[name] = it }
+            } catch (e: RhinoException) {
+                engine.log(2, "$name:${e.lineNumber()} ${e.details()}")
+                null
+            }
         }
     }
 
@@ -216,16 +272,16 @@ class ScriptSystem(val engine: Engine) : PhysicsWorld.Listener {
      * The file runs once in its own scope with `module`/`exports`; the resulting
      * `module.exports` is cached and shared with every later require.
      */
-    fun requireModule(name: String): Any? = withBudget {
-        val c = cx ?: return@withBudget null
-        val g = global ?: return@withBudget null
-        moduleCache[name]?.let { return@withBudget it }
+    fun requireModule(name: String): Any? = separateBudget {
+        val c = cx ?: return@separateBudget null
+        val g = global ?: return@separateBudget null
+        moduleCache[name]?.let { return@separateBudget it }
         val raw = engine.project.readAsset(name)
         val src = if (raw != null && name.endsWith(".bp")) {
             try { com.sengine.engine.blueprint.BlueprintCompiler.compile(com.sengine.engine.blueprint.Blueprint.parse(raw)) }
             catch (e: Exception) { engine.log(2, "Blueprint $name: ${e.message}"); null }
         } else raw
-        if (src == null) { engine.log(2, "require: module not found: $name"); return@withBudget null }
+        if (src == null) { engine.log(2, "require: module not found: $name"); return@separateBudget null }
         val scope = c.newObject(g)
         scope.prototype = g
         scope.parentScope = null
@@ -234,7 +290,7 @@ class ScriptSystem(val engine: Engine) : PhysicsWorld.Listener {
         ScriptableObject.putProperty(module, "exports", exports)
         ScriptableObject.putProperty(scope, "module", module)
         ScriptableObject.putProperty(scope, "exports", exports)
-        return@withBudget try {
+        return@separateBudget try {
             c.compileString(src, name, 1, null).exec(c, scope)
             val result = ScriptableObject.getProperty(module, "exports")
             moduleCache[name] = result
@@ -256,8 +312,13 @@ class ScriptSystem(val engine: Engine) : PhysicsWorld.Listener {
             if (!inst.started && inst.go.isActiveInHierarchy() && inst.comp.enabled) {
                 inst.started = true
                 inst.lastActive = true
-                call(inst, "onEnable")
-                call(inst, "start")
+                // A batch of start() calls can be expensive (a level builder
+                // spawning a whole map) and must not starve the scripts that
+                // start right after it, so each instance gets its own budget.
+                separateBudget {
+                    call(inst, "onEnable")
+                    call(inst, "start")
+                }
             }
         }
     }

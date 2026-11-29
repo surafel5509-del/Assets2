@@ -20,7 +20,7 @@ class TextureCache(private val project: Project) {
     private val fonts = HashMap<String, Typeface>()
 
     /** Discard cached ids after an EGL context loss (old ids belong to the lost context). */
-    fun clear() { images.clear(); stamps.clear(); texts.clear(); fonts.clear() }
+    fun clear() { images.clear(); stamps.clear(); texts.clear(); fonts.clear(); failed.clear() }
 
     /** Delete every live GL texture before the owning context is destroyed. */
     fun release() {
@@ -29,8 +29,16 @@ class TextureCache(private val project: Project) {
         clear()
     }
 
+    /**
+     * A texture that already failed to load is not retried every frame — on a
+     * missing or corrupt file the old code re-decoded from disk for every
+     * sprite in the scene, every frame, which drops the device to a slideshow.
+     */
+    private val failed = HashSet<String>()
+
     fun image(name: String): Tex? {
         if (name.isBlank()) return null
+        if (failed.contains(name)) return null
         val f: File = project.assetFile(name)
         val profile = TextureProfile.load(project, name)
         val stamp = f.lastModified() * 31L + TextureProfile.stamp(project, name)
@@ -41,6 +49,7 @@ class TextureCache(private val project: Project) {
         val tex = scaled?.let { upload(it, profile) }
         if (scaled != null && scaled !== bmp) recycle(scaled)
         if (bmp != null) recycle(bmp)
+        if (tex == null) failed.add(name)
         images[name] = tex
         stamps[name] = stamp
         return tex
