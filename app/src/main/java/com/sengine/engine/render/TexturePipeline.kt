@@ -48,15 +48,32 @@ data class TextureProfile(
             o.optBoolean("spriteSheet", false),
         )
 
+        /**
+         * Loads the sidecar profile, memoised per texture name.
+         *
+         * This is called from the render loop for every sprite, so it must not
+         * touch the disk each frame: the result is cached until the sidecar
+         * file's timestamp or the project changes.
+         */
+        private class Cached(val stamp: Long, val profile: TextureProfile)
+        private val cache = java.util.concurrent.ConcurrentHashMap<String, Cached>()
+
         fun load(project: Project, textureName: String): TextureProfile {
-            val stem = textureName.substringBeforeLast('.')
+            val stamp = stamp(project, textureName)
+            cache[textureName]?.let { if (it.stamp == stamp) return it.profile }
+            var profile = DEFAULT
             for (candidate in candidates(textureName)) {
                 val f = project.assetFile(candidate)
                 if (!f.isFile) continue
-                return try { fromJson(JSONObject(f.readText())) } catch (_: Exception) { DEFAULT }
+                profile = try { fromJson(JSONObject(f.readText())) } catch (_: Exception) { DEFAULT }
+                break
             }
-            return DEFAULT
+            cache[textureName] = Cached(stamp, profile)
+            return profile
         }
+
+        /** Drop memoised profiles (project switched or assets re-imported). */
+        fun invalidate() = cache.clear()
 
         /** Cache stamp includes the profile sidecar so settings edits reload the GL texture. */
         fun stamp(project: Project, textureName: String): Long {

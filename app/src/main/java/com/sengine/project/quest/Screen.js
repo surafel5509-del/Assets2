@@ -3,12 +3,24 @@
 //  Full-screen fade transitions (black overlay) used between scenes,
 //  on respawn and on level clear. Params: none.
 // ============================================================================
-var target = 1;
-var alpha = 1;
+// Scenes open with a fully transparent overlay. Only an explicit fadeOut()
+// raises it, so a freshly loaded scene is never hidden behind a black sheet.
+var target = 0;
+var alpha = 0;
 var speed = 2;
-var active = true;
+var active = false;
 
-function start() { setAlpha(1); }
+// Inspector params arrive as plain scope variables (not `self.black`, which
+// only exists for the engine's built-in fields). black=1 covers the scene first
+// and fades up — used by gameplay scenes.
+function start() {
+    var cover = (typeof black !== "undefined") && black && ("" + black) != "0";
+    if (!cover) { clear(); return; }
+    speed = 1 / 0.8;
+    target = 0;
+    active = true;
+    setAlpha(1);
+}
 
 function colorWithAlpha(hex, a) {
     var r = parseInt(hex.substring(1, 3), 16);
@@ -24,8 +36,10 @@ function setAlpha(a) {
     self.setColor(colorWithAlpha("#05060A", alpha));
 }
 
-function fadeIn(sec) { target = 0; speed = 1 / Math.max(0.15, sec || 0.6); active = true; }
-function fadeOut(sec) { target = 1; speed = 1 / Math.max(0.15, sec || 0.6); active = true; }
+/** Reveal the scene: from the current alpha down to 0. */
+function fadeIn(sec) { target = 0; speed = 1 / Math.max(0.15, sec || 0.6); active = alpha > 0; setAlpha(alpha); }
+/** Cover the scene: from the current alpha up to 1. */
+function fadeOut(sec) { target = 1; speed = 1 / Math.max(0.15, sec || 0.6); active = true; setAlpha(alpha); }
 function clear() { target = 0; setAlpha(0); active = false; }
 
 function update(dt) {

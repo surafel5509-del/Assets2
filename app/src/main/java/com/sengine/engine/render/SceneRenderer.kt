@@ -80,6 +80,7 @@ class SceneRenderer(private val engine: Engine, private val editor: EditorState?
         r3.init(shaders)
         post.init()
         textures.clear()
+        TextureProfile.invalidate()
         lastNs = System.nanoTime()
     }
 

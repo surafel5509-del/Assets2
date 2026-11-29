@@ -717,6 +717,7 @@ object ShadowQuestScenes {
         fade.add(UIRect().also { it.anchorX = 0.5f; it.anchorY = 0.5f; it.width = 3f; it.height = 3f })
         fade.add(UIImage().also { it.color = 0xFF05070C.toInt() })
         fade.order = 500
-        fade.script("Screen.js")
+        // gameplay scenes open on black and fade up
+        fade.script("Screen.js", "black=1")
     }
 }

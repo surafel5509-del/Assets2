@@ -116,6 +116,40 @@ class ShadowQuestTest {
         assertTrue("menu must run without script errors: ${r.errors}", r.errors.isEmpty())
     }
 
+    /**
+     * Regression: the menu used to load with a fully opaque full-screen `Fade`
+     * image on top of everything, so the title screen was a black rectangle
+     * (116 objects playing at 16 FPS, nothing visible). The overlay must be
+     * transparent whenever a scene opens and only darken on an explicit fade.
+     */
+    @Test
+    fun scenesOpenVisibleBehindATransparentOverlay() {
+        val r = start(game(), "Menu")
+        r.frames(10)
+        val fade = r.engine.scene.find("Fade")!!
+        val img = fade.getAny<UIImage>()!!
+        assertEquals("menu fade overlay must start clear", 0, img.color ushr 24)
+        assertTrue("menu must not blank itself out: ${r.errors}", r.errors.isEmpty())
+        // an explicit fadeOut still covers the screen, and fadeIn brings it back
+        r.engine.scripts.sendMessage(fade, "fadeOut", 0.2)
+        r.frames(40)
+        assertEquals("fadeOut must reach full opacity", 255, img.color ushr 24)
+        r.engine.scripts.sendMessage(fade, "fadeIn", 0.2)
+        r.frames(40)
+        assertEquals("fadeIn must clear the overlay", 0, img.color ushr 24)
+    }
+
+    @Test
+    fun worldsFadeUpFromBlackThenBecomeVisible() {
+        val r = start(game(), "World1")
+        val fade = r.engine.scene.find("Fade")!!
+        val img = fade.getAny<UIImage>()!!
+        r.frames(3)
+        assertTrue("worlds open on a black sheet so they can fade up (alpha=${img.color ushr 24})", (img.color ushr 24) > 0)
+        r.frames(120)
+        assertEquals("the level must be fully visible after the intro fade", 0, img.color ushr 24)
+    }
+
     // ---------------------------------------------------------------- worlds
     @Test
     fun everyWorldBuildsItsLevelAndRunsClean() {
