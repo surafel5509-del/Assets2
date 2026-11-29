@@ -619,6 +619,27 @@ class ShadowQuestTest {
     }
 
     @Test
+    fun templateCanRepairAnExistingProjectInPlace() {
+        // Existing installs were created before the fade fix; re-applying the
+        // template must rebuild them cleanly instead of stacking scenes.
+        val dir = Files.createTempDirectory("sq-repair").toFile()
+        val p = Project(File(dir, "ShadowQuest"))
+        p.saveMeta()
+        val t = com.sengine.project.Templates.all.single { it.name == "Shadow Quest" }
+        t.build(p)
+        val scenesFirst = p.listScenes().sorted()
+        val assetsFirst = p.listAssets().size
+        t.build(p)
+        assertEquals("re-applying must not duplicate scenes", scenesFirst, p.listScenes().sorted())
+        assertEquals("re-applying must not duplicate assets", assetsFirst, p.listAssets().size)
+        assertEquals("Menu", p.startScene)
+        val r = start(p, "Menu")
+        r.frames(10)
+        assertEquals("repaired project must be visible", 0, r.engine.scene.find("Fade")!!.getAny<UIImage>()!!.color ushr 24)
+        assertTrue("repair run must be error free: ${r.errors}", r.errors.isEmpty())
+    }
+
+    @Test
     fun previewDump() {
         val p = game()
         val out = java.io.File("/home/user/Assets2/.preview")

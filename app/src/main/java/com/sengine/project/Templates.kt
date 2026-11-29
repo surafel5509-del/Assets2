@@ -48,10 +48,16 @@ object Templates {
         "Shadow Quest",
         "Full action-adventure platformer: 5 worlds, 5 bosses, menus, saves, audio.",
     ) { p ->
+        // Assets and scenes are wiped first so re-applying the template (use it
+        // to repair an existing Shadow Quest project) starts from a clean slate
+        // instead of nesting duplicate scenes and orphaned objects.
+        for (scene in p.listScenes()) p.deleteScene(scene)
+        for (asset in p.listAssets()) p.assetFile(asset).delete()
         val assets = try { ShadowQuestAssets.installAll(p) } catch (_: Throwable) { emptyList() }
         val scripts = ShadowQuestScripts.install(p)
         ShadowQuestScenes.buildMenu(p)
         for (world in 1..5) ShadowQuestScenes.buildWorld(p, world)
+        p.startScene = "Menu"
         p.writeAsset("README.txt",
             "SHADOW QUEST: THE LOST KINGDOM\n\n" +
                 "Controls\n  A / SPACE / touch A  jump + double jump\n" +
